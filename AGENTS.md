@@ -4,15 +4,17 @@ Rust + eframe + egui + wgpu + Spade + OpenBRF Studio 资源库。Agent 用 JSON 
 
 ```
 src/                 原生启动页、地图和 CLI 共用通行与草稿逻辑，见 src/AGENTS.md
+docs/                英文首页、使用手册、徽章和飞驒山地实图，见 docs/AGENTS.md
 Cargo.toml           构建配置与应用版本
 Cargo.lock           锁定依赖
 package-macos.sh     本机 Apple 应用按版本打包与签名检查
 app-icon.svg         折叠地图图标，打包时生成多尺寸 icns
-README.md            预览流程、接口、规则与验证边界
+README.md            中文首页、山地改造实测、草稿验收和源码运行入口
 .gitignore           排除构建、草稿和游戏数据
 ```
 
 开发用 cargo fmt、cargo test --locked、cargo clippy --locked --all-targets -- -D warnings。写回只在临时副本验收。地图原始地形号与 MOD 用途分开，通行按共享边估算。
+2026-12-26 中英文首页共用改造前后图。命令、JSON 示例和恢复步骤见 [使用手册](docs/guide.md)，示例与应用内提示词一起试算。
 2026-12-26 河心线、双岸和断面参与局部重布。proof 输出独立候选的三组同机位对比图、离线页面和通行报告，不替换草稿。
 2026-12-26 桌面和离屏渲染共用 wgpu 管线。仅链接固定版本的 Studio 资源库，战团本体、BRF 和 DDS 始终只读。无 GPU 时保留软件地形出图。
 2026-12-26 0.3 以约束三角网重塑选区，新增立体验收、候选出图和坐标反查。算法和参考资料见 [设计说明](src/draft/mesh/DESIGN.md)。写回保持选区外编号与原文字节。

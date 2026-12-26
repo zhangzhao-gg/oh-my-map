@@ -1,0 +1,7 @@
+<!--
+ [INPUT]: Map 2D · 3D
+ [OUTPUT]: 本地 SVG 徽章
+ [POS]: 中英文首页共享的项目标签
+ [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="86" height="20" role="img" aria-label="Map: 2D · 3D"><title>Map: 2D · 3D</title><linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient><clipPath id="r"><rect width="86" height="20" rx="3" fill="#fff"/></clipPath><g clip-path="url(#r)"><rect width="33" height="20" fill="#242c37"/><rect x="33" width="53" height="20" fill="#356b8b"/><rect width="86" height="20" fill="url(#s)"/></g><g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110"><text aria-hidden="true" x="175" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)" textLength="230">Map</text><text x="175" y="140" transform="scale(.1)" fill="#fff" textLength="230">Map</text><text aria-hidden="true" x="585" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)" textLength="430">2D · 3D</text><text x="585" y="140" transform="scale(.1)" fill="#fff" textLength="430">2D · 3D</text></g></svg>

@@ -1,4 +1,4 @@
-//! [INPUT]: 临时合成世界、说明示例、JSON 操作和草稿写回接口
+//! [INPUT]: 临时合成世界、docs/guide.md 示例、JSON 操作和草稿写回接口
 //! [OUTPUT]: 局部重布线、特征线、通行、孔洞、候选出图及写回的回归断言
 //! [POS]: 仅测试临时目录，不接触游戏目录
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -446,9 +446,9 @@ fn an_agent_can_probe_and_render_a_candidate_without_replacing_the_current_draft
 }
 
 #[test]
-fn readme_and_copied_prompt_share_working_mountain_and_river_requests() {
+fn guide_and_copied_prompt_share_working_mountain_and_river_requests() {
     let d = grid(10, 10, |_, _| 3);
-    let manual: Vec<_> = include_str!("../../README.md")
+    let manual: Vec<_> = include_str!("../../docs/guide.md")
         .split("```json\n")
         .skip(1)
         .filter_map(|part| part.split("```").next())
