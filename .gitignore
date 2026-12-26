@@ -1,0 +1,6 @@
+/target/
+.DS_Store
+.oh-my-map/
+map.txt
+parties.txt
+*.app/
