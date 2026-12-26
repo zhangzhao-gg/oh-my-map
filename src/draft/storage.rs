@@ -1,5 +1,5 @@
 //! [INPUT]: 已复核的草稿字节、原始文件及其替换内容
-//! [OUTPUT]: 单份草稿状态、读取、写入前备份和失败时的恢复
+//! [OUTPUT]: 当前草稿、按原图分组的历史快照、读取、写入前备份和失败时的恢复
 //! [POS]: 唯一允许落盘的地图模块，逐个文件在同目录原子替换
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use crate::world::{Change, World};
@@ -66,8 +66,73 @@ pub(super) fn store(dir: &Path, data: &[u8], old: Option<&[u8]>) -> Result<()> {
         read(dir)?.as_deref() == old,
         "当前草稿已有变化，请重新 review"
     );
+
+    if let Some(previous) = old.filter(|bytes| *bytes != data) {
+        archive(dir, previous)?;
+        ensure!(
+            read(dir)?.as_deref() == old,
+            "归档期间草稿已变化，请重新 review"
+        );
+    }
     temp.persist(path)?;
     Ok(())
+}
+
+// ---- 保留被替换的原始字节。相同内容只保留一份，版本号直接使用草稿摘要 ----
+fn valid_id(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+fn folder(dir: &Path, base: &str) -> Result<PathBuf> {
+    ensure!(valid_id(base), "原图版本号无效");
+    let parent = root(dir)?.join("history");
+    ensure!(!parent.is_symlink(), "不支持历史目录软链接");
+    let folder = parent.join(&base[..16]);
+    ensure!(!folder.is_symlink(), "不支持历史分组软链接");
+    Ok(folder)
+}
+fn archive(dir: &Path, data: &[u8]) -> Result<()> {
+    // ---- 旧文件损坏时仍保存原文，只有匹配原图的合法版本会出现在列表中 ----
+    let base = serde_json::from_slice::<super::Record>(data)
+        .ok()
+        .map(|r| r.base)
+        .filter(|id| valid_id(id))
+        .unwrap_or_else(|| "0".repeat(64));
+    let path = folder(dir, &base)?.join(format!("{}.json", super::sha(data)));
+    ensure!(!path.is_symlink(), "不支持历史文件软链接");
+    fs::create_dir_all(path.parent().unwrap())?;
+    stage(&path, data)?.persist(&path)?;
+    Ok(())
+}
+pub(super) fn snapshot(dir: &Path, base: &str, id: &str) -> Result<Vec<u8>> {
+    ensure!(valid_id(id), "请提供完整历史版本号");
+    let path = folder(dir, base)?.join(format!("{id}.json"));
+    let meta = path
+        .symlink_metadata()
+        .context("找不到与原图匹配的历史版本")?;
+    ensure!(meta.is_file(), "历史记录应为普通文件");
+    super::check_size("历史记录", meta.len())?;
+    let data = fs::read(path)?;
+    ensure!(super::sha(&data) == id, "历史记录已损坏");
+    Ok(data)
+}
+pub(super) fn versions(dir: &Path, base: &str) -> Result<Vec<(std::time::SystemTime, String)>> {
+    let path = folder(dir, base)?;
+    if !path.try_exists()? {
+        return Ok(vec![]);
+    }
+    let mut entries = vec![];
+    for entry in fs::read_dir(path)? {
+        let file = entry?;
+        let name = file.file_name();
+        if let Some(id) = name.to_str().and_then(|s| s.strip_suffix(".json"))
+            && valid_id(id)
+            && file.file_type()?.is_file()
+        {
+            entries.push((file.metadata()?.modified()?, id.to_owned()));
+        }
+    }
+    entries.sort_unstable_by(|a, b| b.cmp(a));
+    Ok(entries)
 }
 // ---- 禁止通过软链接将写入重定向到 MOD 之外 ----
 fn check(dir: &Path, file: &Change<'_>, expected: &[u8]) -> Result<PathBuf> {

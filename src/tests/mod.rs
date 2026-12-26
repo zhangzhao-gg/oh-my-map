@@ -1,5 +1,5 @@
 //! [INPUT]: 临时目录、合成战略地图与单草稿接口
-//! [OUTPUT]: 共享合成三角网与解析、地点资源、命令行、草稿容量、版本保护和备份回归测试
+//! [OUTPUT]: 共享合成三角网与解析、地点资源、命令行、草稿容量、历史恢复、版本保护和备份回归测试
 //! [POS]: 仅在测试构建启用，不读取用户 MOD
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 mod editing;
@@ -375,4 +375,98 @@ fn refuses_symbolic_links_to_draft_or_map() {
     let p = save(t.path(), edit());
     assert!(draft::apply(t.path(), &p).is_err());
     assert_eq!(fs::read_to_string(b.path().join("map.txt")).unwrap(), MAP)
+}
+
+// ---- 历史只恢复当前草稿，原图始终由桌面另行验收 ----
+#[test]
+fn history_keeps_exact_versions_and_restore_can_itself_be_undone() {
+    let t = fixture();
+    let dir = t.path();
+    let first = save(dir, edit());
+    let original = draft::read(dir).unwrap().unwrap();
+    let base = World::load(dir).unwrap();
+    let history = || draft::history(dir, &base, 0).unwrap();
+    assert!(history().versions.is_empty());
+    let next = json!({"ops":[{"op":"height","id":1,"z":1.5}]}).to_string();
+    draft::submit(dir, &next, Some(&first.revision), true, true).unwrap();
+    assert!(history().versions.is_empty());
+    let second = draft::submit(dir, &next, Some(&first.revision), true, false).unwrap();
+    let latest = draft::read(dir).unwrap().unwrap();
+    let list = history();
+    assert_eq!(list.current.as_ref(), Some(&second.revision));
+    assert_eq!(list.versions[0].revision, first.revision);
+    assert_eq!(list.versions[0].ops, 2);
+    let preview = draft::restore(dir, &first.revision, None).unwrap();
+    assert_eq!(preview.world.points, first.world.points);
+    assert_eq!(draft::read(dir).unwrap().unwrap(), latest);
+    assert!(draft::restore(dir, &first.revision, Some("stale")).is_err());
+    draft::restore(dir, &first.revision, Some(&second.revision)).unwrap();
+    assert_eq!(draft::read(dir).unwrap().unwrap(), original);
+    assert_eq!(history().versions[0].revision, second.revision);
+    draft::restore(dir, &second.revision, Some(&first.revision)).unwrap();
+    assert_eq!(draft::read(dir).unwrap().unwrap(), latest);
+    assert_eq!(history().versions.len(), 1);
+    assert_eq!(fs::read_to_string(dir.join("map.txt")).unwrap(), MAP);
+}
+
+#[test]
+fn history_rejects_wrong_map_traversal_and_tampering() {
+    let t = fixture();
+    let dir = t.path();
+    let first = save(dir, edit());
+    let other = json!({"ops":[{"op":"height","id":1,"z":1.5}]}).to_string();
+    let second = draft::submit(dir, &other, Some(&first.revision), false, false).unwrap();
+    let base = World::load(dir).unwrap();
+    let restore = |id: &str| draft::restore(dir, id, Some(&second.revision));
+    assert!(restore("../../draft").is_err());
+    let map = dir.join("map.txt");
+    fs::write(&map, MAP.replace("1.00", "2.00")).unwrap();
+    assert!(restore(&first.revision).is_err());
+    fs::write(&map, MAP).unwrap();
+    let file = dir
+        .join(".oh-my-map/history")
+        .join(&base.fingerprint()[..16])
+        .join(format!("{}.json", first.revision));
+    fs::write(file, "{}").unwrap();
+    assert!(restore(&first.revision).is_err());
+    assert_eq!(draft::history(dir, &base, 0).unwrap().unreadable, 1);
+    assert_eq!(
+        draft::current(dir, &base).unwrap().revision,
+        second.revision
+    );
+}
+
+#[test]
+fn history_paginates_without_losing_old_snapshots() {
+    let t = fixture();
+    let dir = t.path();
+    let mut p = save(dir, edit());
+    for i in 0..=draft::HISTORY_PAGE {
+        let req = json!({"ops":[{"op":"height","id":1,"z":i+1}]}).to_string();
+        p = draft::submit(dir, &req, Some(&p.revision), false, false).unwrap();
+    }
+    let base = World::load(dir).unwrap();
+    let a = draft::history(dir, &base, 0).unwrap();
+    let b = draft::history(dir, &base, a.next_offset.unwrap()).unwrap();
+    assert_eq!(a.versions.len(), draft::HISTORY_PAGE);
+    assert_eq!(b.versions.len(), 1);
+    assert_eq!(b.next_offset, None);
+    assert!(
+        a.versions
+            .iter()
+            .all(|v| v.revision != b.versions[0].revision)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_history_directory_cannot_redirect_writes() {
+    let t = fixture();
+    let dir = t.path();
+    let p = save(dir, edit());
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), dir.join(".oh-my-map/history")).unwrap();
+    assert!(draft::submit(dir, &edit().to_string(), Some(&p.revision), true, false).is_err());
+    assert!(fs::read_dir(outside.path()).unwrap().next().is_none());
+    assert_eq!(draft::sha(&draft::read(dir).unwrap().unwrap()), p.revision);
 }

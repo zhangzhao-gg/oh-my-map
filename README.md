@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="#从源码运行"><img src="docs/badges/preview.svg" alt="源码预览版 v0.3.1"></a>
+  <a href="https://openbrfstudio.okethan.com/oh-my-map/#download"><img src="docs/badges/preview.svg" alt="Release v0.4.0"></a>
   <a href="docs/guide.md#看地图验收草稿"><img src="docs/badges/view.svg" alt="2D 与 3D 地图"></a>
   <a href="docs/guide.md#agent-接口"><img src="docs/badges/agent.svg" alt="Agent · CLI · JSON"></a>
   <a href="docs/guide.md#构建与运行"><img src="docs/badges/stack.svg" alt="Rust · egui · wgpu"></a>
@@ -16,6 +16,7 @@
 <p align="center">
   <a href="#飞驒山地改造前后">改造前后</a> ·
   <a href="#第一次改地图"><strong>快速上手</strong></a> ·
+  <a href="https://openbrfstudio.okethan.com/oh-my-map/#download">下载应用</a> ·
   <a href="#从源码运行">从源码运行</a> ·
   <a href="docs/guide.md">使用手册</a> ·
   <a href="docs/guide.md#agent-接口">Agent 接口</a> ·
@@ -51,7 +52,9 @@ Agent 沿山脊和谷底重新布线，选区内的三角面从 **412 个增加�
 3. **看草稿**　Agent 保存后，窗口自动刷新。按住 <kbd>空格</kbd> 看原图，松开看草稿。打开「风险」检查断路和地点重叠。
 4. **确认写入**　打开「草稿详情」，点「应用草稿」。核对改动和目标文件，点「确认应用」后，程序先备份再写入。
 
-每个 MOD 保留一份草稿，关闭窗口后仍可继续。Agent 只能提交草稿，写入 MOD 需要你在桌面确认。[备份与恢复](docs/guide.md#文件与恢复)
+每个 MOD 保留一份草稿，关闭窗口后仍可继续。在「草稿详情 → 草稿历史」里点选旧版，预览后可以恢复。恢复前的版本也会保留。[查看步骤](docs/guide.md#草稿历史与恢复)
+
+Agent 只能提交草稿，写入 MOD 需要你在桌面确认。[备份与恢复](docs/guide.md#文件与恢复)
 
 ## 还可以让 Agent 做什么
 
@@ -64,7 +67,7 @@ Agent 沿山脊和谷底重新布线，选区内的三角面从 **412 个增加�
 
 ## 从源码运行
 
-当前提供源码预览版。安装稳定版 Rust，在仓库根目录运行以下命令即可打开桌面窗口。
+[官网](https://openbrfstudio.okethan.com/oh-my-map/) 和 [GitHub Releases](https://github.com/zhangzhao-gg/oh-my-map/releases) 提供 Windows x64、Apple 芯片 Mac 和 Ubuntu 24.04 安装包。自行构建时，安装稳定版 Rust，在仓库根目录运行以下命令即可打开桌面窗口。
 
 ```sh
 cargo run --release --locked

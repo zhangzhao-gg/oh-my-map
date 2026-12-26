@@ -1,5 +1,5 @@
 //! [INPUT]: 当前窗口、搜索词、路线与草稿状态
-//! [OUTPUT]: 浮动搜索、地图菜单、2D 与 3D 视角控制和验收快捷操作
+//! [OUTPUT]: 浮动搜索、地图菜单、2D 与 3D 视角控制、历史预览和验收快捷操作
 //! [POS]: 常用只读入口，详细说明与写回留在 panels
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::*;
@@ -69,7 +69,7 @@ impl App {
                         "草稿"
                     };
                     let resp = button(ui, Icon::Stack, draft, state(Pane::Draft))
-                        .on_hover_text("查看改动和应用草稿");
+                        .on_hover_text("查看改动、草稿历史和应用草稿");
                     if self.preview.is_some() {
                         ui.painter()
                             .circle_filled(resp.rect.right_top() + vec2(-6., 5.), 3., GOLD);
@@ -376,6 +376,7 @@ impl App {
     fn compare_bar(&mut self, ctx: &Context, width: f32) {
         let Some(plan) = self.plan() else { return };
         let blocked = plan.risk.blocked();
+        let historical = self.historical_id().is_some();
         area(
             ctx,
             "compare",
@@ -393,7 +394,14 @@ impl App {
                         {
                             self.before = true
                         }
-                        if button(ui, Icon::Stack, "草稿", active(!shown)).clicked() {
+                        if button(
+                            ui,
+                            Icon::Stack,
+                            if historical { "历史预览" } else { "草稿" },
+                            active(!shown),
+                        )
+                        .clicked()
+                        {
                             self.before = false
                         }
                         divide(ui);
@@ -425,7 +433,15 @@ impl App {
                         if button(ui, Icon::Target, "定位改动", Style::Plain).clicked() {
                             self.frame_changes()
                         }
-                        if blocked {
+                        if historical {
+                            divide(ui);
+                            if button(ui, Icon::Close, "返回当前", Style::Plain).clicked() {
+                                self.return_current(ctx);
+                            } else if button(ui, Icon::Stack, "恢复此版", Style::Accent).clicked()
+                            {
+                                self.confirm = true;
+                            }
+                        } else if blocked {
                             divide(ui);
                             if button(ui, Icon::Alert, "需修复", Style::Active).clicked() {
                                 self.toggle(Pane::Risk)

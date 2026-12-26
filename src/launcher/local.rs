@@ -1,4 +1,4 @@
-//! [INPUT]: 系统用户数据目录、已成功打开的 MOD 路径、窗口版本、机位和可见状态
+//! [INPUT]: 系统用户数据目录、已成功打开的 MOD 路径、窗口版本、历史预览版本、机位和可见状态
 //! [OUTPUT]: 战团本体路径、最多五条本机记录和供 current 读取的活动窗口摘要
 //! [POS]: 只写用户数据目录，应用草稿与写入 MOD 仍由 draft 独立处理
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -165,6 +165,7 @@ impl Session {
                     "base",
                     "view",
                     "draft_revision",
+                    "history_revision",
                     "needs_review",
                     "pin",
                 ]

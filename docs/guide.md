@@ -32,6 +32,30 @@
 
 找不到本体资源时，在地图菜单关联含 `CommonRes` 的战团目录，或用 `--game` 临时指定。用 `assets` 查看缺失原因、各分件和贴图的来源。若某个材质只在未注册的独立材质包里有唯一匹配，预览会标注 `supplemental`，并保留提示。程序不会改写 BRF、DDS 或 `module.ini`。
 
+## 草稿历史与恢复
+
+从 v0.4.0 起，每次保存不同的草稿，应用都会把上一版存入 MOD 下的 `.oh-my-map/history/`。内容相同的版本只存一次。旧版程序已经覆盖的草稿无法补回。历史保存在本机，暂不自动清理。
+
+1. 打开「草稿详情 → 草稿历史」，点选旧版，在当前视角预览它。
+2. 点「恢复此版」，核对后点「确认恢复」。刚才的草稿也会进入历史，可以再切回去。
+3. 恢复只更换草稿。需要写入 MOD 时，单独确认「应用草稿」。历史只列出基于同一份原图的版本。已经写入地图的改动请看[文件与恢复](#文件与恢复)。
+
+Agent 先用 `oh-my-map --module ./MyMod history` 获取版本号，翻页可加 `--offset 20`。下列命令中的 `OLD` 和 `CURRENT` 分别换成历史版本的完整 `revision` 和 `review` 返回的当前版本号。
+
+```sh
+oh-my-map --module ./MyMod restore OLD
+# 用户确认后再执行下一行
+oh-my-map --module ./MyMod restore OLD --replace CURRENT
+```
+
+第一条只预演。若预览期间有人保存了新草稿，第二条会拒绝覆盖，请重新核对。
+
+## 下载与更新
+
+[官网下载](https://openbrfstudio.okethan.com/oh-my-map/#download) · [GitHub Releases](https://github.com/zhangzhao-gg/oh-my-map/releases)
+
+桌面启动后在后台查询签名版本清单。设置 `OH_MY_MAP_NO_UPDATE_CHECK=1` 可关闭自动查询。Agent 用 `oh-my-map update check` 查看版本和变化。每次征得用户同意后才能用 `oh-my-map update install --confirm TOKEN` 安装对应版本，令牌取自本次检查结果。
+
 ## 构建与运行
 
 在源码仓库根目录运行以下命令。需要支持 Rust 2024 和文件锁的稳定工具链。首次构建需要下载锁定版本的 [OpenBRF Studio 资源读取库](https://github.com/zhangzhao-gg/openbrf_studio)。运行时无需另装 Studio。直接启动可查看首页，指定 MOD 路径可跳过首页。

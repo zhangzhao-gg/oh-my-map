@@ -1,5 +1,5 @@
 //! [INPUT]: egui 键盘事件、合成长条地图和独立的临时草稿
-//! [OUTPUT]: 地图缩放、按需面板、立体机位、同视角对比及刷新时的验收保护
+//! [OUTPUT]: 地图缩放、按需面板、立体机位、同视角对比及历史预览与刷新时的验收保护
 //! [POS]: viewer 私有状态的回归测试，不打开系统窗口
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::*;
@@ -130,4 +130,47 @@ fn tilted_view_reports_the_visible_revision_and_preserves_its_camera() {
     assert_eq!(app.current()["camera"], state["camera"]);
     app.toggle_terrain();
     assert_eq!(app.current()["camera"]["mode"], "map");
+}
+
+#[test]
+fn history_preview_is_read_only_and_a_new_save_cancels_restore() {
+    let ctx = Context::default();
+    setup(&ctx);
+    let (d, mut app) = session(&ctx);
+    let id = app.plan().unwrap().revision.clone();
+    let latest = draft::submit(d.path(), SECOND, Some(&id), true, false).unwrap();
+    app.refresh(&ctx, false).unwrap();
+    app.toggle(Pane::Draft);
+    app.show_versions(0);
+    assert_eq!(app.history.as_ref().unwrap().versions[0].revision, id);
+    let draw = |a: &mut App| {
+        ctx.run(
+            eg::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(980., 630.))),
+                ..Default::default()
+            },
+            |ctx| {
+                a.toolbar(ctx);
+                a.panels(ctx);
+            },
+        )
+    };
+    draw(&mut app);
+    app.preview_version(&ctx, &id);
+    assert_eq!(app.current()["view"], "history");
+    assert_eq!(app.current()["history_revision"], id);
+    assert_eq!(app.current()["draft_revision"], latest.revision);
+    assert!(draft::apply(d.path(), app.plan().unwrap()).is_err());
+    app.confirm = true;
+    draw(&mut app);
+    let next = draft::submit(d.path(), SECOND, Some(&latest.revision), false, false).unwrap();
+    app.refresh(&ctx, false).unwrap();
+    assert!(!app.confirm);
+    assert_eq!(app.current()["view"], "draft");
+    assert_eq!(app.plan().unwrap().revision, next.revision);
+    app.preview_version(&ctx, &id);
+    app.confirm_restore(&ctx);
+    assert_eq!(app.current()["view"], "draft");
+    assert_eq!(app.plan().unwrap().revision, id);
+    assert_eq!(fs::read_to_string(d.path().join("map.txt")).unwrap(), MAP);
 }

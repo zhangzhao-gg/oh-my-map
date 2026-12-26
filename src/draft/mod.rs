@@ -1,5 +1,5 @@
 //! [INPUT]: 原图、Agent 的 JSON 操作、山脊和河道特征线以及验收时看到的版本
-//! [OUTPUT]: 只读候选预演、当前草稿的计划与容量、网格报告、具体差异和备份路径
+//! [OUTPUT]: 草稿历史、版本恢复、只读候选预演、当前草稿的计划与容量、网格报告、具体差异和备份路径
 //! [POS]: CLI 和桌面共用的预演入口，只有桌面确认后才调用 apply
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 mod capacity;
@@ -250,6 +250,76 @@ pub fn submit(
     let plan = review(&base, &data)?;
     if !dry {
         storage::store(dir, &data, old.as_deref())?
+    }
+    Ok(plan)
+}
+// ---- 历史列表按需读取一页，不对每个版本重新生成整张地图 ----
+#[derive(Serialize)]
+pub struct Version {
+    pub revision: String,
+    pub archived_at: String,
+    pub ops: usize,
+    pub routes: usize,
+    pub remesh: usize,
+    pub last: String,
+}
+#[derive(Serialize)]
+pub struct History {
+    pub current: Option<String>,
+    pub versions: Vec<Version>,
+    pub next_offset: Option<usize>,
+    pub unreadable: usize,
+}
+pub const HISTORY_PAGE: usize = 20;
+pub fn history(dir: &Path, base: &World, offset: usize) -> Result<History> {
+    let current = read(dir)?.as_deref().map(sha);
+    let fingerprint = base.fingerprint();
+    let mut entries = storage::versions(dir, &fingerprint)?;
+    entries.retain(|(_, id)| Some(id) != current.as_ref());
+    let next = offset.saturating_add(HISTORY_PAGE);
+    let mut versions = Vec::new();
+    let mut unreadable = 0;
+    for (when, id) in entries.iter().skip(offset).take(HISTORY_PAGE) {
+        let entry = storage::snapshot(dir, &fingerprint, id).and_then(|raw| decode(base, &raw));
+        let Ok((q, capacity)) = entry else {
+            unreadable += 1;
+            continue;
+        };
+        versions.push(Version {
+            revision: id.clone(),
+            archived_at: chrono::DateTime::<chrono::Local>::from(*when)
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            ops: q.ops.len(),
+            routes: q.routes.len(),
+            remesh: capacity.patches(),
+            last: q.ops.last().unwrap().label(base),
+        });
+    }
+    Ok(History {
+        current,
+        versions,
+        next_offset: (next < entries.len()).then_some(next),
+        unreadable,
+    })
+}
+pub fn historical(dir: &Path, base: &World, id: &str) -> Result<Plan> {
+    review(base, &storage::snapshot(dir, &base.fingerprint(), id)?)
+}
+// ---- 未传当前版本只做预览。回退和追加持有同一把锁，绝不触碰游戏文件 ----
+pub fn restore(dir: &Path, id: &str, replace: Option<&str>) -> Result<Plan> {
+    let _guard = replace.map(|_| storage::lock(dir)).transpose()?;
+    let base = World::load(dir)?;
+    let data = storage::snapshot(dir, &base.fingerprint(), id)?;
+    let plan = review(&base, &data)?;
+    if let Some(expected) = replace {
+        let old = read(dir)?.context("当前没有可替换的草稿")?;
+        ensure!(sha(&old) == expected, "草稿已更新，请重新验收");
+        ensure!(expected != id, "已经是当前版本");
+        ensure!(
+            World::load(dir)?.fingerprint() == base.fingerprint(),
+            "原图已变化，请重新验收"
+        );
+        storage::store(dir, &data, Some(&old))?;
     }
     Ok(plan)
 }

@@ -1,0 +1,39 @@
+# [INPUT]: 维护者选定的源码提交
+# [OUTPUT]: 原生平台二进制、第三方声明和 SHA256SUMS
+# [POS]: 只读发布构建，不自动创建 Release
+# [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+name: Desktop packages
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      OH_MY_MAP_NO_UPDATE_CHECK: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends dpkg-dev libxkbcommon-dev libwayland-dev libvulkan1 mesa-vulkan-drivers
+      - run: cargo build --locked --release
+      - run: cargo test --locked --release
+      - run: python tools/package.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: map-${{ matrix.os }}
+          path: target/distribution/
+          if-no-files-found: error
+          retention-days: 7

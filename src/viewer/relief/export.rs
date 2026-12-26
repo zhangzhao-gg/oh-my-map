@@ -1,4 +1,4 @@
-//! [INPUT]: Agent 给出的镜头或当前窗口、原图、草稿或独立请求及采样像素
+//! [INPUT]: Agent 给出的镜头或当前窗口、原图、历史版本、草稿或独立请求及采样像素
 //! [OUTPUT]: 自动覆盖原图和候选高度的机位、离屏 PNG、模型来源和可见地表坐标
 //! [POS]: 复用桌面立体视图，拒绝覆盖任何已有文件
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -111,16 +111,23 @@ impl Render {
             "窗口与磁盘版本不同或需要刷新，请核对地图"
         );
         let draft = state["view"] == "draft";
-        ensure!(draft || !require_draft, "窗口正在查看原图");
-        let plan = draft
-            .then(|| crate::draft::current(dir, base))
-            .transpose()?;
-        if let Some(p) = &plan {
+        let history = state["view"] == "history";
+        ensure!(draft || !require_draft, "窗口未显示当前草稿");
+        let plan = if history {
+            let id = state["history_revision"]
+                .as_str()
+                .context("窗口未提供历史版本")?;
+            Some(crate::draft::historical(dir, base, id)?)
+        } else if draft {
+            let plan = crate::draft::current(dir, base)?;
             ensure!(
-                state["draft_revision"] == p.revision,
+                state["draft_revision"] == plan.revision,
                 "窗口尚未刷新到最新草稿"
             );
-        }
+            Some(plan)
+        } else {
+            None
+        };
         let mut view: View = serde_json::from_value(state["camera"].clone())?;
         view.wire |= self.wire;
         view.terrain_only |= self.options.terrain_only;
@@ -137,7 +144,11 @@ impl Render {
             }
             other => other,
         };
-        self.write(dir, base, proposal.or(plan.as_ref()), view, game, backend)
+        let mut result = self.write(dir, base, proposal.or(plan.as_ref()), view, game, backend)?;
+        if history && proposal.is_none() {
+            result["source"] = json!("history");
+        }
+        Ok(result)
     }
     fn samples(&self, w: &World, depth: &Buffer) -> Result<Vec<Value>> {
         let pixels: Vec<[usize; 2]> = serde_json::from_str(self.pixels.as_deref().unwrap_or("[]"))

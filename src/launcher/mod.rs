@@ -1,4 +1,4 @@
-//! [INPUT]: 窗口图形设备、macOS 应用包图标、可选的命令行地图与立体视图、文件选择、拖放与地图视口的导航请求
+//! [INPUT]: 官网更新检查、运行锁、窗口图形设备、各平台折页图标、可选的命令行地图与立体视图、文件选择、拖放与地图视口的导航请求
 //! [OUTPUT]: 单个原生窗口中的启动页、最近打开、本体路径、异步载入与直接验收
 //! [POS]: 桌面入口，管理地图会话与本机记录，地图写入仍需用户在 viewer 确认
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -270,6 +270,7 @@ impl eframe::App for Desktop {
     }
 }
 pub fn open(initial: Option<Target>) -> Result<()> {
+    let _guard = crate::update::desktop()?;
     if std::env::var_os("OH_MY_MAP_SOFTWARE").is_none_or(|v| v != "1") {
         match window(initial.clone(), eframe::Renderer::Wgpu) {
             Ok(()) => return Ok(()),
@@ -287,6 +288,11 @@ fn window_options(renderer: eframe::Renderer) -> eframe::NativeOptions {
     // ---- 显式传空图标，让 macOS 保留应用包图标。省略时 eframe 会用白色 e 覆盖它。----
     #[cfg(target_os = "macos")]
     let viewport = viewport.with_icon(eg::IconData::default());
+    #[cfg(not(target_os = "macos"))]
+    let viewport = viewport.with_icon(
+        eframe::icon_data::from_png_bytes(include_bytes!("../../tools/map.png"))
+            .expect("内置地图图标"),
+    );
 
     eframe::NativeOptions {
         renderer,

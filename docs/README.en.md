@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="#run-from-source"><img src="badges/preview.svg" alt="Source preview v0.3.1"></a>
+  <a href="https://openbrfstudio.okethan.com/oh-my-map/en/#download"><img src="badges/preview.svg" alt="Release v0.4.0"></a>
   <a href="guide.md#看地图验收草稿"><img src="badges/view.svg" alt="2D and 3D map"></a>
   <a href="guide.md#agent-接口"><img src="badges/agent.svg" alt="Agent · CLI · JSON"></a>
   <a href="guide.md#构建与运行"><img src="badges/stack.svg" alt="Rust · egui · wgpu"></a>
@@ -16,6 +16,7 @@
 <p align="center">
   <a href="#reshaping-the-hida-mountains">Before&nbsp;and&nbsp;after</a> ·
   <a href="#your-first-draft"><strong>Quick&nbsp;start</strong></a> ·
+  <a href="https://openbrfstudio.okethan.com/oh-my-map/en/#download">Download</a> ·
   <a href="#run-from-source">Build</a> ·
   <a href="guide.md">Guide</a> ·
   <a href="guide.md#agent-接口">Agent&nbsp;CLI</a> ·
@@ -51,7 +52,7 @@ You need a Warband mod and an agent that can run local commands, such as Codex. 
 3. **Review the draft.** The window refreshes when the agent saves. Hold <kbd>Space</kbd> to compare. Open **风险** (Risks) to check for blocked routes and overlapping settlements.
 4. **Apply the changes.** Open **草稿详情** (Draft details), choose **应用草稿** (Apply draft) and review the target files. Click **确认应用** (Confirm) to back them up and write the changes.
 
-Each mod has one saved draft. Closing the window keeps it. Only the desktop confirmation can apply the draft to your mod. [Backups and recovery (中文)](guide.md#文件与恢复)
+Each mod has one saved draft. Open **草稿详情 → 草稿历史** to preview and restore a previous version. Restoring also archives the draft you just replaced. Only the desktop confirmation can apply the draft to your mod. [Backups and recovery (中文)](guide.md#文件与恢复)
 
 ## More things to ask your agent
 
@@ -63,6 +64,8 @@ Each mod has one saved draft. Closing the window keeps it. Only the desktop conf
 | [Move a town](guide.md#支持的修改) | Find three flat sites west of town. Show me their coordinates and slopes before I pick one. |
 
 ## Run from source
+
+[Download desktop builds](https://github.com/zhangzhao-gg/oh-my-map/releases) for Windows x64, Apple Silicon or Ubuntu 24.04. The desktop interface is in Chinese.
 
 Install stable Rust and run this command in the repository root to launch the desktop preview.
 

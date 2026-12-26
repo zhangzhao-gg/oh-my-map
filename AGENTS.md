@@ -3,6 +3,8 @@
 Rust + eframe + egui + wgpu + Spade + OpenBRF Studio 资源库。Agent 用 JSON 维护一份当前草稿，人只看图、比较和确认。禁止提交 MOD 文件和本机路径。
 
 ```
+.github/             Windows 和 Linux 的测试构建，见 .github/AGENTS.md
+tools/               平台打包、图标与归档验收，见 tools/AGENTS.md
 src/                 原生启动页、地图和 CLI 共用通行与草稿逻辑，见 src/AGENTS.md
 docs/                英文首页、使用手册、徽章和飞驒山地实图，见 docs/AGENTS.md
 Cargo.toml           构建配置与应用版本
@@ -12,6 +14,8 @@ app-icon.svg         折叠地图图标，打包时生成多尺寸 icns
 README.md            中文首页、山地改造实测、草稿验收和源码运行入口
 .gitignore           排除构建、草稿和游戏数据
 ```
+
+2026-12-26 0.4 增加单草稿版本历史与恢复，桌面自动检查签名更新，安装由用户逐次授权。
 
 开发用 cargo fmt、cargo test --locked、cargo clippy --locked --all-targets -- -D warnings。写回只在临时副本验收。地图原始地形号与 MOD 用途分开，通行按共享边估算。
 2026-12-26 0.3.1 扩大单草稿容量，统一由 src/draft/capacity.rs 检查。Agent 用 inspect 查余量，追加时合并操作后只预演一次。

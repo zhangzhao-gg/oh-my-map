@@ -1,5 +1,5 @@
 //! [INPUT]: MOD 原图、当前草稿、可选路线、焦点和桌面显卡设备
-//! [OUTPUT]: 全窗口地图、立体地形与地点模型、同机位对比、自动刷新与人工确认
+//! [OUTPUT]: 全窗口地图、立体地形与地点模型、同机位对比、历史预览与恢复、自动刷新与人工确认
 //! [POS]: 由 launcher 挂载，提供当前标记和导航请求，不提供直接编辑工具
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 mod atlas;
@@ -59,6 +59,8 @@ pub(crate) struct App {
     original: Atlas,
     baseline: Report,
     preview: Option<Preview>,
+    history: Option<draft::History>,
+    history_offset: usize,
     stamp: DiskStamp,
     revision: Option<String>,
     checked: Instant,
@@ -107,6 +109,8 @@ impl App {
             original: Atlas::new(ctx, &w),
             baseline: risk::validate(&w),
             preview: None,
+            history: None,
+            history_offset: 0,
             stamp: World::disk_stamp(&dir),
             dir,
             fingerprint: w.fingerprint(),
@@ -164,6 +168,7 @@ impl App {
     fn failed(&mut self, e: anyhow::Error) {
         self.confirm = false;
         self.preview = None;
+        self.history = None;
         self.orbit.invalidate();
         self.routes.clear();
         self.problem = Some(format!("{e:#}"));
@@ -218,7 +223,7 @@ impl App {
             return Ok(());
         }
         self.confirm = false;
-        self.orbit.invalidate_draft();
+        self.history = None;
         if map_changed {
             let w = World::load(&self.dir)?;
             self.orbit.reload(self.orbit.graphics.game.clone());
@@ -230,25 +235,12 @@ impl App {
             self.stamp = stamp;
         }
         let new_draft = self.preview.is_none();
-        self.preview = if let Some(raw) = data {
-            let plan = draft::review(&self.base, &raw)?;
-            let outline = Outline::new(&plan);
-            let changed = !plan.faces.is_empty()
-                || !plan.vertices.is_empty()
-                || plan.world.bridge != self.base.bridge;
-            let atlas = changed.then(|| Atlas::new(ctx, &plan.world));
-            Some(Preview {
-                plan,
-                outline,
-                atlas,
-            })
-        } else {
-            None
-        };
-        self.before = false;
-        self.problem = None;
+        let plan = data
+            .as_deref()
+            .map(|raw| draft::review(&self.base, raw))
+            .transpose()?;
         self.revision = revision;
-        self.compute_routes()?;
+        self.display_plan(ctx, plan)?;
         if new_draft && self.query.is_none() && self.plan().is_some_and(|p| !p.meshes.is_empty()) {
             self.layers.route = false;
         }
@@ -263,6 +255,77 @@ impl App {
             });
         }
         Ok(())
+    }
+    fn display_plan(&mut self, ctx: &Context, plan: Option<Plan>) -> Result<()> {
+        self.confirm = false;
+        self.orbit.invalidate_draft();
+        self.preview = plan.map(|plan| {
+            let outline = Outline::new(&plan);
+            let changed = !plan.faces.is_empty()
+                || !plan.vertices.is_empty()
+                || plan.world.bridge != self.base.bridge;
+            let atlas = changed.then(|| Atlas::new(ctx, &plan.world));
+            Preview {
+                plan,
+                outline,
+                atlas,
+            }
+        });
+        self.before = false;
+        self.problem = None;
+        self.compute_routes()
+    }
+    fn historical_id(&self) -> Option<&str> {
+        self.plan()
+            .map(|p| p.revision.as_str())
+            .filter(|id| Some(*id) != self.revision.as_deref())
+    }
+    fn view_name(&self) -> &'static str {
+        if self.showing_base() {
+            "original"
+        } else if self.historical_id().is_some() {
+            "history"
+        } else {
+            "draft"
+        }
+    }
+    fn show_versions(&mut self, offset: usize) {
+        match draft::history(&self.dir, &self.base, offset) {
+            Ok(list) if list.current == self.revision => {
+                self.history_offset = offset;
+                self.history = Some(list)
+            }
+            Ok(_) => self.message("草稿有变化，请刷新后查看"),
+            Err(e) => self.message(format!("读取历史失败 · {e:#}")),
+        }
+    }
+    fn preview_version(&mut self, ctx: &Context, id: &str) {
+        let result = draft::historical(&self.dir, &self.base, id)
+            .and_then(|plan| self.display_plan(ctx, Some(plan)));
+        if let Err(e) = result {
+            self.return_current(ctx);
+            self.message(format!("无法预览 · {e:#}"));
+        } else {
+            self.history = None;
+            self.pane = None;
+        }
+    }
+    fn return_current(&mut self, ctx: &Context) {
+        if let Err(e) = self.refresh(ctx, true) {
+            self.failed(e)
+        }
+    }
+    fn confirm_restore(&mut self, ctx: &Context) {
+        self.confirm = false;
+        let (Some(id), Some(current)) = (self.historical_id(), self.revision.as_deref()) else {
+            return;
+        };
+        let result = draft::restore(&self.dir, id, Some(current));
+        self.return_current(ctx);
+        self.message(match result {
+            Ok(_) => "草稿已恢复，切换前的版本已存入历史".into(),
+            Err(e) => format!("未恢复 · {e:#}"),
+        })
     }
     fn compute_routes(&mut self) -> Result<()> {
         self.routes.clear();
@@ -355,12 +418,12 @@ impl App {
         Some(
             serde_json::json!({"xy":at,"height":w.height(at),"face":w.locate(at),
             "place":pin.site.and_then(|i|w.places.get(i)).map(|site|w.describe(site)),
-            "view":if self.showing_base(){"original"}else{"draft"}}),
+            "view":self.view_name()}),
         )
     }
     pub fn current(&self) -> serde_json::Value {
-        serde_json::json!({"app_version":env!("CARGO_PKG_VERSION"),"module":self.dir,"base":self.fingerprint,"view":if self.showing_base(){"original"}else{"draft"},
-            "draft_revision":self.plan().map(|p|&p.revision),"needs_review":self.problem.is_some(),"pin":self.marked(),"camera":self.orbit.camera(&self.camera,self.layers.mesh),
+        serde_json::json!({"app_version":env!("CARGO_PKG_VERSION"),"module":self.dir,"base":self.fingerprint,"view":self.view_name(),
+            "draft_revision":self.revision,"history_revision":self.historical_id(),"needs_review":self.problem.is_some(),"pin":self.marked(),"camera":self.orbit.camera(&self.camera,self.layers.mesh),
             "rendering": self.orbit.info(self.showing_base())})
     }
     fn copy(&mut self, ctx: &Context) {
@@ -376,6 +439,7 @@ impl App {
         });
     }
     fn toggle(&mut self, pane: Pane) {
+        self.history = None;
         self.pane = (self.pane != Some(pane)).then_some(pane);
         self.searching = false;
     }

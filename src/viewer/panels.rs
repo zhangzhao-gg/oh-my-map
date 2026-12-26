@@ -1,5 +1,5 @@
 //! [INPUT]: 草稿差异、网格重建统计、检查结果、当前地点、图层和模型读取状态
-//! [OUTPUT]: 按需展开的验收详情、可滚动的操作记录、本体关联、定位操作、启动页导航和二次确认
+//! [OUTPUT]: 历史列表和恢复确认、按需展开的验收详情、可滚动的操作记录、本体关联、定位操作、启动页导航和二次确认
 //! [POS]: 只在确认弹窗中把用户看到的草稿版本交给写入层
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::relief::{ink, pigment};
@@ -127,7 +127,13 @@ impl App {
                         if heading(
                             ui,
                             if changes {
-                                "当前草稿"
+                                if self.history.is_some() {
+                                    "草稿历史"
+                                } else if self.historical_id().is_some() {
+                                    "历史预览"
+                                } else {
+                                    "当前草稿"
+                                }
                             } else {
                                 "风险检查"
                             },
@@ -135,12 +141,14 @@ impl App {
                             self.pane = None
                         }
                         eg::ScrollArea::vertical()
-                            .id_salt(changes)
-                            .max_height(if changes && self.plan().is_some() {
-                                max - 62.
-                            } else {
-                                max
-                            })
+                            .id_salt((changes, self.history.is_some(), self.history_offset))
+                            .max_height(
+                                if changes && self.plan().is_some() && self.history.is_none() {
+                                    max - 62.
+                                } else {
+                                    max
+                                },
+                            )
                             .show(ui, |ui| {
                                 if changes {
                                     self.draft_panel(ui)
@@ -149,7 +157,7 @@ impl App {
                                 }
                                 ui.add_space(4.);
                             });
-                        if changes && self.plan().is_some() {
+                        if changes && self.plan().is_some() && self.history.is_none() {
                             self.draft_footer(ui)
                         }
                     });
@@ -330,7 +338,57 @@ impl App {
             },
         );
     }
+    fn history_panel(&mut self, ui: &mut eg::Ui) {
+        if button(ui, Icon::Close, "返回详情", Style::Plain).clicked() {
+            self.history = None;
+            return;
+        }
+        let Some(list) = &self.history else { return };
+        ui.label(hint("点选版本，先在地图上预览。恢复只替换草稿。"));
+        if list.versions.is_empty() {
+            ui.label("暂无可用版本。下次保存时会自动保留当前草稿。");
+        }
+        if list.unreadable > 0 {
+            ui.colored_label(GOLD, format!("{} 份历史记录无法读取", list.unreadable));
+        }
+        let mut selected = None;
+        for row in &list.versions {
+            let when = row.archived_at[..19].replace('T', " ");
+            let title = format!("{when}   ·   {}", &row.revision[..8]);
+            let info = format!(
+                "{} 条操作 · {} 个选区 · {} 条路线\n{}",
+                row.ops, row.remesh, row.routes, row.last
+            );
+            if item(ui, &title, &info, GOLD, true) {
+                selected = Some(row.revision.clone());
+            }
+        }
+        let next = list.next_offset;
+        let prev = self.history_offset;
+        ui.horizontal(|ui| {
+            if prev > 0 && ui.button("上一页").clicked() {
+                self.show_versions(prev.saturating_sub(draft::HISTORY_PAGE));
+            }
+            if let Some(offset) = next
+                && ui.button("下一页").clicked()
+            {
+                self.show_versions(offset);
+            }
+        });
+        if let Some(id) = selected {
+            self.preview_version(ui.ctx(), &id);
+        }
+    }
     fn draft_panel(&mut self, ui: &mut eg::Ui) {
+        if self.history.is_some() {
+            self.history_panel(ui);
+            return;
+        }
+        if self.plan().is_some() && button(ui, Icon::Stack, "草稿历史", Style::Plain).clicked()
+        {
+            self.show_versions(0);
+            return;
+        }
         let Some(plan) = self.plan() else {
             if let Some(e) = &self.problem {
                 ui.colored_label(RED, e);
@@ -345,7 +403,15 @@ impl App {
             return;
         };
         ui.horizontal(|ui| {
-            badge(ui, "已保存 · 未应用", GOLD);
+            badge(
+                ui,
+                if self.historical_id().is_some() {
+                    "历史预览"
+                } else {
+                    "已保存 · 未应用"
+                },
+                GOLD,
+            );
             ui.label(hint(format!("版本  {}", &plan.revision[..8])));
         });
         ui.add_space(3.);
@@ -451,6 +517,16 @@ impl App {
     }
     fn draft_footer(&mut self, ui: &mut eg::Ui) {
         ui.separator();
+        if self.historical_id().is_some() {
+            ui.horizontal(|ui| {
+                if button(ui, Icon::Close, "返回当前", Style::Plain).clicked() {
+                    self.return_current(ui.ctx());
+                } else if button(ui, Icon::Stack, "恢复此版", Style::Accent).clicked() {
+                    self.confirm = true;
+                }
+            });
+            return;
+        }
         if self.plan().is_some_and(|plan| plan.risk.blocked()) {
             ui.colored_label(RED, "请先让 Agent 修复风险列表中的阻断项。");
             return;
@@ -643,11 +719,19 @@ impl App {
         let Some(plan) = self.plan() else { return };
         let mut confirm = false;
         let mut cancel = false;
+        let restoring = self.historical_id().is_some();
         let modal = eg::Modal::new("apply-map".into())
             .frame(frame(24))
             .show(ctx, |ui| {
                 ui.set_width(405.);
-                ui.label(bold("将这份草稿应用到 MOD？", 20.));
+                ui.label(bold(
+                    if restoring {
+                        "恢复这份草稿？"
+                    } else {
+                        "将这份草稿应用到 MOD？"
+                    },
+                    20.,
+                ));
                 ui.add_space(8.);
                 ui.label(format!(
                     "版本 {}   ·   {} 个地形面，{} 个顶点，{} 个地点",
@@ -656,9 +740,13 @@ impl App {
                     plan.vertices.len(),
                     plan.sites.len()
                 ));
-                ui.label(hint("以下原件会先备份到 MOD 的 .oh-my-map 目录。"));
-                for file in &plan.files {
-                    ui.label(bold(*file, 14.));
+                if restoring {
+                    ui.label(hint("当前草稿会存入历史，地图原件保持不变。"));
+                } else {
+                    ui.label(hint("以下原件会先备份到 MOD 的 .oh-my-map 目录。"));
+                    for file in &plan.files {
+                        ui.label(bold(*file, 14.));
+                    }
                 }
                 if !plan.risk.findings.is_empty() {
                     ui.separator();
@@ -670,12 +758,24 @@ impl App {
                 }
                 ui.add_space(10.);
                 ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
-                    confirm = button(ui, Icon::Check, "确认应用", Style::Accent).clicked();
+                    confirm = button(
+                        ui,
+                        Icon::Check,
+                        if restoring {
+                            "确认恢复"
+                        } else {
+                            "确认应用"
+                        },
+                        Style::Accent,
+                    )
+                    .clicked();
                     cancel = button(ui, Icon::Close, "取消", Style::Plain).clicked();
                 });
             });
         if cancel || modal.should_close() {
             self.confirm = false
+        } else if confirm && restoring {
+            self.confirm_restore(ctx)
         } else if confirm {
             self.confirm_apply(ctx)
         }

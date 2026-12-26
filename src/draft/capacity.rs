@@ -70,6 +70,9 @@ impl Capacity {
         }
     }
 
+    pub(super) fn patches(&self) -> usize {
+        self.remesh.used
+    }
     pub(super) fn check(&self) -> Result<()> {
         ensure!(self.ops.used > 0, "整份草稿至少需要 1 条操作");
         self.ops.check("操作")?;
