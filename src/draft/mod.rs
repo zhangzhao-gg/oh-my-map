@@ -1,5 +1,5 @@
 //! [INPUT]: 原图、Agent 的 JSON 操作以及验收时看到的版本
-//! [OUTPUT]: 一份可叠加修改的当前草稿、具体差异和备份路径
+//! [OUTPUT]: 当前草稿的存在状态、计划、具体差异和备份路径
 //! [POS]: CLI 和桌面共用的预演入口，只有桌面确认后才调用 apply
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 mod edit;
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-pub use storage::read;
+pub use storage::{has_draft, read};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

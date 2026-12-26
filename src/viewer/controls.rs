@@ -1,6 +1,6 @@
 //! [INPUT]: egui 字体、矢量画笔、指针与键盘状态
 //! [OUTPUT]: 主题、浮层、按钮、符号与文本排版
-//! [POS]: 只负责样式与交互反馈，不读写地图
+//! [POS]: 启动页和地图共用的样式与交互反馈，不读写地图
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::eg::{self, Color32 as C, FontId, Pos2, Rect, RichText, Stroke, pos2, vec2};
 use std::fs;
@@ -137,6 +137,7 @@ pub fn area(
 #[derive(Clone, Copy)]
 pub enum Icon {
     Logo,
+    Home,
     Search,
     Copy,
     Layers,
@@ -179,6 +180,19 @@ pub fn icon(p: &eg::Painter, c: Pos2, i: Icon, size: f32, color: C) {
         )
     };
     match i {
+        Icon::Home => {
+            line(&[(2., 11.), (12., 2.5), (22., 11.)]);
+            line(&[
+                (4.5, 9.),
+                (4.5, 21.),
+                (9.5, 21.),
+                (9.5, 14.),
+                (14.5, 14.),
+                (14.5, 21.),
+                (19.5, 21.),
+                (19.5, 9.),
+            ]);
+        }
         Icon::Logo => {
             for (x, y, f) in [(1., 6., 0.78), (8.5, 3., 1.), (16., 6., 0.86)] {
                 let h = if y == 6. { -3. } else { 3. };

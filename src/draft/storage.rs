@@ -1,5 +1,5 @@
 //! [INPUT]: 已复核的草稿字节、原始文件及其替换内容
-//! [OUTPUT]: 单份草稿、写入前备份和失败时的恢复
+//! [OUTPUT]: 单份草稿状态、读取、写入前备份和失败时的恢复
 //! [POS]: 唯一允许落盘的地图模块，逐个文件在同目录原子替换
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use crate::world::{Change, World};
@@ -19,7 +19,7 @@ fn root(dir: &Path) -> Result<PathBuf> {
     ensure!(!p.is_symlink(), "不支持草稿目录软链接");
     Ok(p)
 }
-pub fn read(dir: &Path) -> Result<Option<Vec<u8>>> {
+fn pending(dir: &Path) -> Result<Option<PathBuf>> {
     let p = root(dir)?.join(DRAFT);
     ensure!(!p.is_symlink(), "不支持草稿软链接");
     if !p.try_exists()? {
@@ -30,7 +30,13 @@ pub fn read(dir: &Path) -> Result<Option<Vec<u8>>> {
         meta.is_file() && meta.len() <= LIMIT as u64,
         "草稿异常或超过 1 MiB"
     );
-    Ok(Some(fs::read(p)?))
+    Ok(Some(p))
+}
+pub fn has_draft(dir: &Path) -> Result<bool> {
+    Ok(pending(dir)?.is_some())
+}
+pub fn read(dir: &Path) -> Result<Option<Vec<u8>>> {
+    Ok(pending(dir)?.map(fs::read).transpose()?)
 }
 pub(super) fn lock(dir: &Path) -> Result<File> {
     let root = root(dir)?;

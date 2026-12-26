@@ -1,5 +1,5 @@
 //! [INPUT]: 草稿差异、检查结果、当前地点与图层
-//! [OUTPUT]: 按需展开的验收详情、定位操作和二次确认
+//! [OUTPUT]: 按需展开的验收详情、定位操作、启动页导航和二次确认
 //! [POS]: 只在确认弹窗中把用户看到的草稿版本交给写入层
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::relief::{ink, pigment};
@@ -190,23 +190,19 @@ impl App {
                 );
                 ui.separator();
                 ui.horizontal(|ui| {
-                    if button(ui, Icon::Reload, "重新加载", Style::Plain).clicked() {
-                        self.reload(ctx);
-                        self.pane = None
+                    if button(ui, Icon::Home, "返回首页", Style::Plain).clicked() {
+                        self.navigation = Some(Navigation::Home);
                     }
                     if button(ui, Icon::Folder, "打开 MOD", Style::Plain).clicked() {
+                        self.navigation = Some(Navigation::Choose);
                         self.pane = None;
-                        if let Some(path) = rfd::FileDialog::new()
-                            .set_title("选择含 map.txt 的 MOD 目录")
-                            .pick_folder()
-                        {
-                            let next = World::load(&path)
-                                .and_then(|w| Self::load(ctx, path, w, false, None, None));
-                            match next {
-                                Ok(app) => *self = app,
-                                Err(e) => self.message(format!("打开失败 · {e:#}")),
-                            }
-                        }
+                    }
+                    if button(ui, Icon::Reload, "", Style::Plain)
+                        .on_hover_text("重新加载地图")
+                        .clicked()
+                    {
+                        self.reload(ctx);
+                        self.pane = None
                     }
                 });
                 ui.label(hint(

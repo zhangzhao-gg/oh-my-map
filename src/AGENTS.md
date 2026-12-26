@@ -5,8 +5,10 @@
 - [world/](world/AGENTS.md) 原件、地图空间索引、MOD 配置与地点。
 - [analysis/](analysis/AGENTS.md) 共享边通行、路线与修改影响，依赖 world。
 - [draft/](draft/AGENTS.md) 单草稿预览和备份写入，依赖 world、analysis。
+- [launcher/](launcher/AGENTS.md) 桌面导航、启动页、最近记录与窗口查询，依赖 viewer。
 - [viewer/](viewer/AGENTS.md) 地图、路线、原图对比与人工确认，调用 draft。
 - [tests/](tests/AGENTS.md) 临时 MOD 与回归验收。
 
+2026-12-26 双击进入启动页，显式命令行参数继续直达地图。
 2026-12-26 0.2 将解析、通行检查、编辑和只读界面分层，单草稿只允许在窗口确认后应用。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

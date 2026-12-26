@@ -1,10 +1,10 @@
 //! [INPUT]: MOD 原图、当前草稿、可选路线和焦点
 //! [OUTPUT]: 原生全窗口地图、同机位对比、自动刷新与人工确认
-//! [POS]: 地图验收入口，协调画面、检索和面板，不提供直接编辑工具
+//! [POS]: 由 launcher 挂载，提供当前标记和导航请求，不提供直接编辑工具
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 mod atlas;
 mod canvas;
-mod controls;
+pub(crate) mod controls;
 mod panels;
 mod relief;
 #[cfg(test)]
@@ -45,8 +45,14 @@ struct Toast {
     message: String,
     until: Instant,
 }
-struct App {
-    dir: PathBuf,
+pub(crate) enum Navigation {
+    Home,
+    Choose,
+}
+
+pub(crate) struct App {
+    pub dir: PathBuf,
+    navigation: Option<Navigation>,
     base: World,
     original: Atlas,
     baseline: Report,
@@ -80,7 +86,7 @@ fn screen(ctx: &Context) -> Rect {
     }
 }
 impl App {
-    fn load(
+    pub fn load(
         ctx: &Context,
         dir: PathBuf,
         w: World,
@@ -89,6 +95,7 @@ impl App {
         query: Option<Query>,
     ) -> Result<Self> {
         let mut app = Self {
+            navigation: None,
             camera: Camera::new(&w, screen(ctx)),
             original: Atlas::new(ctx, &w),
             baseline: risk::validate(&w),
@@ -140,7 +147,7 @@ impl App {
         app.camera.jump();
         Ok(app)
     }
-    fn message(&mut self, s: impl Into<String>) {
+    pub fn message(&mut self, s: impl Into<String>) {
         self.toast = Some(Toast {
             message: s.into(),
             until: Instant::now() + Duration::from_secs(3),
@@ -296,13 +303,26 @@ impl App {
             self.pane = None
         }
     }
+    pub fn can_switch(&self) -> bool {
+        !self.confirm
+    }
+    fn marked(&self) -> Option<serde_json::Value> {
+        let pin = self.pin?;
+        let w = self.world();
+        let at = pin.at(w);
+        Some(
+            serde_json::json!({"xy":at,"height":w.height(at),"face":w.locate(at),
+            "place":pin.site.and_then(|i|w.places.get(i)).map(|site|w.describe(site)),
+            "view":if self.showing_base(){"original"}else{"draft"}}),
+        )
+    }
+    pub fn current(&self) -> serde_json::Value {
+        serde_json::json!({"module":self.dir,"view":if self.showing_base(){"original"}else{"draft"},
+            "draft_revision":self.plan().map(|p|&p.revision),"needs_review":self.problem.is_some(),"pin":self.marked()})
+    }
     fn copy(&mut self, ctx: &Context) {
-        let mut text = crate::prompt(&self.dir);
-        if let Some(pin) = self.pin {
-            let w = self.world();
-            let [x, y] = pin.at(w);
-            let info = serde_json::json!({"xy":[x,y],"height":w.height([x,y]),"face":w.locate([x,y]),"place":pin.site.map(|i|w.describe(&w.places[i])),
-                "view":if self.showing_base(){"original"}else{"draft"}});
+        let mut text = crate::prompt(Some(&self.dir));
+        if let Some(info) = self.marked() {
             text.push_str(&format!("\n我在地图上标记了这里，请用 near 再核对。{info}"));
         }
         ctx.copy_text(text);
@@ -411,9 +431,7 @@ impl App {
             self.pin = None
         }
     }
-}
-impl eframe::App for App {
-    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+    pub fn show(&mut self, ctx: &Context) -> Option<Navigation> {
         ctx.request_repaint_after(Duration::from_millis(680));
         if self.checked.elapsed() >= Duration::from_millis(640)
             && let Err(e) = self.refresh(ctx, false)
@@ -426,30 +444,6 @@ impl eframe::App for App {
             .show(ctx, |ui| self.draw(ui));
         self.toolbar(ctx);
         self.panels(ctx);
+        self.navigation.take()
     }
-}
-pub fn open(dir: PathBuf, draft: bool, focus: Option<String>, route: Option<Query>) -> Result<()> {
-    let w = World::load(&dir)?;
-    let options = eframe::NativeOptions {
-        viewport: eg::ViewportBuilder::default()
-            .with_inner_size([1320., 820.])
-            .with_min_inner_size([820., 540.]),
-        ..Default::default()
-    };
-    eframe::run_native(
-        "oh-my-map",
-        options,
-        Box::new(move |cc| {
-            setup(&cc.egui_ctx);
-            Ok(Box::new(App::load(
-                &cc.egui_ctx,
-                dir,
-                w,
-                draft,
-                focus,
-                route,
-            )?))
-        }),
-    )
-    .map_err(|e| anyhow::anyhow!("{e}"))
 }

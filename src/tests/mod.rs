@@ -213,7 +213,7 @@ fn cli_selects_the_current_draft_without_named_slots_or_an_apply_command() {
         crate::run(dir, Action::Diff, false).unwrap()["vertices"][0]["to"],
         4.25
     );
-    assert!(!crate::prompt(dir).contains("draft NAME"));
+    assert!(!crate::prompt(Some(dir)).contains("draft NAME"));
 }
 #[cfg(unix)]
 #[test]

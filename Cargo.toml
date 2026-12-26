@@ -1,6 +1,6 @@
 [package]
 name = "oh-my-map"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 publish = false
 description = "Review agent-authored world map drafts for Mount & Blade: Warband"

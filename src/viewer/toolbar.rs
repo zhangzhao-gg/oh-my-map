@@ -42,7 +42,7 @@ impl App {
                 .response
                 .interact(eg::Sense::click())
                 .on_hover_cursor(eg::CursorIcon::PointingHand)
-                .on_hover_text(format!("{name} · 地图信息与打开 MOD"));
+                .on_hover_text(format!("{name} · 地图信息、打开 MOD 与返回首页"));
             if resp.clicked() {
                 self.toggle(Pane::Map)
             }
