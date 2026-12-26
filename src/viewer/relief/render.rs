@@ -1,5 +1,5 @@
-//! [INPUT]: World 三维顶点、实际地形号、正交镜头和可选线框
-//! [OUTPUT]: 带深度缓冲的彩色帧、可见表面坐标和顶点投影
+//! [INPUT]: World 三维顶点、实际地形号、正交镜头、软件深度或 GPU 对应的拾取索引
+//! [OUTPUT]: 软件帧、共用光照、可见表面坐标和顶点投影
 //! [POS]: 立体预览与命令行出图共用，物理高度按原 XYZ 比例绘制
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::{C, ColorImage, Tile, ink, noise, pigment, raster, rgb};
@@ -16,6 +16,8 @@ pub struct View {
     pub tilt: f64,
     pub size: [usize; 2],
     pub wire: bool,
+    #[serde(default)]
+    pub terrain_only: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -69,19 +71,32 @@ impl Lens {
 pub struct Buffer {
     pub lens: Lens,
     depth: Vec<f32>,
+    picker: Option<super::gpu::Picker>,
 }
 impl Buffer {
+    pub fn projected(w: &World, view: View) -> Self {
+        let lens = view.lens();
+        Self {
+            lens,
+            depth: vec![],
+            picker: Some(super::gpu::Picker::new(w, lens)),
+        }
+    }
     fn empty(lens: Lens) -> Self {
         let [w, h] = lens.view.size;
         Self {
             lens,
             depth: vec![f32::NEG_INFINITY; w * h],
+            picker: None,
         }
     }
     fn at(&self, x: f32, y: f32) -> Option<f32> {
         let [w, h] = self.lens.view.size;
         if x < 0. || y < 0. || x >= w as f32 || y >= h as f32 {
             return None;
+        }
+        if let Some(picker) = &self.picker {
+            return picker.depth(x as usize, y as usize);
         }
         let z = self.depth[y as usize * w + x as usize];
         z.is_finite().then_some(z)
@@ -134,7 +149,7 @@ fn normal([a, b, c]: [Point; 3]) -> V {
 fn amount(n: V) -> f32 {
     dot(n, [-0.755, 0.434, 0.492]) / dot(n, n).sqrt().max(1e-6)
 }
-fn lighting(w: &World) -> (Vec<f32>, Vec<f32>, Vec<V>) {
+pub(super) fn lighting(w: &World) -> (Vec<f32>, Vec<f32>, Vec<V>) {
     let mut hues = vec![[0.; 3]; w.points.len()];
     let mut weights = vec![0f32; w.points.len()];
     let mut smooth = vec![[0.; 3]; w.points.len()];
@@ -188,7 +203,7 @@ fn altitudes(pts: [V; 3]) -> V {
     ]
     .map(|v| area / v.max(1e-7))
 }
-fn color(t: u8, z: f32, grain: f32) -> V {
+pub(super) fn color(t: u8, z: f32, grain: f32) -> V {
     match t {
         0 => [29., 69., 86.],
         1 => mix(
@@ -300,6 +315,7 @@ mod tests {
             tilt: 68.,
             size: [800, 480],
             wire: false,
+            terrain_only: false,
         }
         .lens();
         let point = [-12., -115., 6.4];

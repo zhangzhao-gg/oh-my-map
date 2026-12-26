@@ -1,5 +1,5 @@
 //! [INPUT]: 系统用户数据目录、已成功打开的 MOD 路径、窗口版本、机位和可见状态
-//! [OUTPUT]: 最多五条本机记录和供 current 读取的活动窗口摘要
+//! [OUTPUT]: 战团本体路径、最多五条本机记录和供 current 读取的活动窗口摘要
 //! [POS]: 只写用户数据目录，应用草稿与写入 MOD 仍由 draft 独立处理
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use anyhow::{Context, Result, ensure};
@@ -15,6 +15,19 @@ use tempfile::{NamedTempFile, TempDir};
 
 const RECENT: &str = "recent.json";
 const LIMIT: usize = 5;
+pub fn saved_game() -> Option<PathBuf> {
+    let data = read(&root()?.join("game.json")).ok()?;
+    let dir: PathBuf = serde_json::from_slice(&data).ok()?;
+    (dir.is_absolute() && dir.join("CommonRes").is_dir()).then_some(dir)
+}
+
+pub fn remember_game(game: &Path) -> Result<()> {
+    ensure!(
+        game.join("CommonRes").is_dir(),
+        "请选择含 CommonRes 的战团本体目录"
+    );
+    write(Local::load().folder()?, "game.json", &game.canonicalize()?)
+}
 fn root() -> Option<PathBuf> {
     if let Some(path) = env::var_os("OH_MY_MAP_HOME").filter(|v| !v.is_empty()) {
         return Some(path.into());

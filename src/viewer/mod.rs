@@ -1,5 +1,5 @@
-//! [INPUT]: MOD 原图、当前草稿、可选路线和焦点
-//! [OUTPUT]: 原生全窗口地图、立体地形、同机位对比、自动刷新与人工确认
+//! [INPUT]: MOD 原图、当前草稿、可选路线、焦点和桌面显卡设备
+//! [OUTPUT]: 全窗口地图、立体地形与地点模型、同机位对比、自动刷新与人工确认
 //! [POS]: 由 launcher 挂载，提供当前标记和导航请求，不提供直接编辑工具
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 mod atlas;
@@ -7,7 +7,7 @@ mod canvas;
 pub(crate) mod controls;
 mod panels;
 mod relief;
-pub(crate) use relief::export::Render;
+pub(crate) use relief::{export::Render, proof::Proof};
 #[cfg(test)]
 #[path = "../tests/desktop.rs"]
 mod tests;
@@ -89,6 +89,9 @@ fn screen(ctx: &Context) -> Rect {
     }
 }
 impl App {
+    pub fn attach_device(&mut self, state: Option<&eframe::egui_wgpu::RenderState>) {
+        self.orbit.graphics.attach(state);
+    }
     pub fn load(
         ctx: &Context,
         dir: PathBuf,
@@ -215,9 +218,10 @@ impl App {
             return Ok(());
         }
         self.confirm = false;
-        self.orbit.invalidate();
+        self.orbit.invalidate_draft();
         if map_changed {
             let w = World::load(&self.dir)?;
+            self.orbit.reload(self.orbit.graphics.game.clone());
             self.original = Atlas::new(ctx, &w);
             self.baseline = risk::validate(&w);
             self.fingerprint = w.fingerprint();
@@ -311,7 +315,12 @@ impl App {
     }
     fn locate(&mut self, pin: Pin, side: bool) {
         let at = pin.at(self.world());
-        self.camera.focus(at, side);
+        if self.orbit.active && pin.site.is_some() {
+            self.orbit.center_at(self.world().height(at));
+            self.camera.close_up(at);
+        } else {
+            self.camera.focus(at, side);
+        }
         self.pin = Some(pin);
         self.searching = false;
         self.search.clear();
@@ -327,6 +336,10 @@ impl App {
     }
     pub fn open_terrain(&mut self) {
         self.toggle_terrain();
+        if let Some(pin) = self.pin.filter(|p| p.site.is_some()) {
+            self.locate(pin, false);
+            self.camera.jump();
+        }
         if self.pin.is_none() && self.query.is_none() {
             self.frame_changes();
             self.camera.jump();
@@ -347,7 +360,8 @@ impl App {
     }
     pub fn current(&self) -> serde_json::Value {
         serde_json::json!({"module":self.dir,"base":self.fingerprint,"view":if self.showing_base(){"original"}else{"draft"},
-            "draft_revision":self.plan().map(|p|&p.revision),"needs_review":self.problem.is_some(),"pin":self.marked(),"camera":self.orbit.camera(&self.camera,self.layers.mesh)})
+            "draft_revision":self.plan().map(|p|&p.revision),"needs_review":self.problem.is_some(),"pin":self.marked(),"camera":self.orbit.camera(&self.camera,self.layers.mesh),
+            "rendering": self.orbit.info(self.showing_base())})
     }
     fn copy(&mut self, ctx: &Context) {
         let mut text = crate::prompt(Some(&self.dir));
@@ -507,6 +521,8 @@ impl App {
             self.failed(e)
         }
         self.keys(ctx);
+        self.orbit
+            .prepare(ctx, &self.dir, &self.base, self.layers.mesh);
         eg::CentralPanel::default()
             .frame(eg::Frame::new().fill(relief::SEA))
             .show(ctx, |ui| self.draw(ui));

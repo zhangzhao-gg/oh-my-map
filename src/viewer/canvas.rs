@@ -1,5 +1,5 @@
 //! [INPUT]: 地图、草稿、路线、图层开关、鼠标和屏幕坐标
-//! [OUTPUT]: 可平移缩放的地图、避让标注、位置标记和差异轮廓
+//! [OUTPUT]: 可平移缩放的地图、避让立体模型的标注、位置标记和差异轮廓
 //! [POS]: 桌面视口与验收叠层，共用世界坐标，立体模式按深度筛选标记
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::{
@@ -13,6 +13,8 @@ use crate::{
 };
 use eg::{Align2, Color32 as C, FontId, Painter, Pos2, Rect, Shape, Stroke, vec2};
 use std::collections::BTreeSet;
+
+pub const SITE_SPAN: f64 = 12.;
 
 pub struct Camera {
     pub center: XY,
@@ -117,6 +119,10 @@ impl Camera {
         let scale = self.scale.max(self.home_scale() * 5.);
         let offset = if side { 170. / scale } else { 0. };
         self.destination = Some(([at[0] + offset, at[1]], scale));
+    }
+    pub fn close_up(&mut self, at: XY) {
+        let scale = (self.screen.width() as f64 / SITE_SPAN).min(self.home_scale() * 90.);
+        self.destination = Some((at, self.scale.max(scale)));
     }
     pub fn jump(&mut self) {
         if let Some((center, scale)) = self.destination.take() {
@@ -456,6 +462,12 @@ pub struct Overlay<'a> {
     pub terrain: Option<&'a super::relief::orbit::Frame>,
 }
 impl Overlay<'_> {
+    fn site_radius(&self, site: &Place) -> f32 {
+        self.terrain
+            .and_then(|f| f.site_radius(&site.id))
+            .unwrap_or(0.)
+            * self.camera.scale as f32
+    }
     fn pos(&self, w: &World, p: XY) -> Option<Pos2> {
         match self.terrain {
             Some(f) => f.pos(self.camera.screen, w, p),
@@ -478,7 +490,7 @@ pub fn pick(w: &World, view: &Overlay<'_>, at: Pos2, places: bool) -> Option<Pin
                 .enumerate()
                 .filter(|(_, p)| visible(p, c.factor()))
                 .filter_map(|(i, p)| Some((i, view.pos(w, p.at)?.distance(at))))
-                .filter(|(_, d)| *d <= 12.)
+                .filter(|(i, d)| *d <= view.site_radius(&w.places[*i]).clamp(12., 32.))
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(i, _)| i)
         })
@@ -560,8 +572,13 @@ pub fn places(
         {
             continue;
         }
-        marker(p, q, s.kind, selected);
-        avoid.push(dot);
+        let radius = view.site_radius(s);
+        if radius < 7. {
+            marker(p, q, s.kind, selected);
+            avoid.push(dot);
+        } else {
+            avoid.push(dot.expand(radius - 6.5));
+        }
         if !selected && !end(s) && zoom < [0., 1.9, 2.9, 7.7, 6.7, 6.7][rank(s.kind) as usize] {
             continue;
         }
@@ -579,8 +596,9 @@ pub fn places(
         };
         let text = super::controls::compact(&s.name, 16);
         let dims = p.layout_no_wrap(text.clone(), font.clone(), TEXT).size();
-        let dx = dims.x * 0.5 + if selected || end(s) { 17. } else { 12. };
-        let dy = dims.y * 0.5 + if selected || end(s) { 15. } else { 10. };
+        let margin = if selected || end(s) { 17_f32 } else { 12. };
+        let dx = dims.x * 0.5 + margin.max(radius + 6.);
+        let dy = dims.y * 0.5 + (margin - 2.).max(radius + 5.);
         for shift in [vec2(0., dy), vec2(dx, 0.), vec2(-dx, 0.), vec2(0., -dy)] {
             let bounds = Rect::from_center_size(q + shift, dims + vec2(7., 3.));
             if !c.screen.shrink(5.).contains_rect(bounds)

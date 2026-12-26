@@ -1,5 +1,5 @@
-//! [INPUT]: 重建前后的局部三角面与约束边
-//! [OUTPUT]: 原编号、面积、朝向和缝合验证，以及可供 Agent 复查的统计
+//! [INPUT]: 重建前后的局部三角面、河岸和约束边
+//! [OUTPUT]: 原编号、面积、朝向、河面连续性和缝合验证，以及可供 Agent 复查的统计
 //! [POS]: 替换内存世界之前的最后一道检查
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::{sample::Layout, *};
@@ -25,6 +25,9 @@ pub struct Report {
     pub below_5_degrees: usize,
     pub min_angle_at: XY,
     pub heights: [f64; 2],
+    pub river_channels: usize,
+    pub river_faces: usize,
+    pub river_area: f64,
 }
 
 fn geometry(pts: [XY; 3]) -> (f64, f64) {
@@ -60,7 +63,67 @@ fn boundary(faces: &[Face]) -> Result<BTreeSet<Edge>> {
     Ok(border)
 }
 
-pub(super) fn verify(w: &World, p: &Patch, m: &Layout, faces: &[Face]) -> Result<Report> {
+// ---- 只把共享整条边的水面视为连续，按逐段平均宽度乘长度验证投影面积 ----
+fn verify_rivers(faces: &[Face], points: &[Point], channels: &[Channel]) -> Result<(usize, f64)> {
+    let mut rivers = vec![vec![]; channels.len()];
+    for f in faces.iter().filter(|f| f.terrain == 8) {
+        let center = [0, 1].map(|k| f.ids.iter().map(|&i| points[i][k]).sum::<f64>() / 3.);
+        let id = channels
+            .iter()
+            .position(|c| c.contains(center))
+            .ok_or_else(|| anyhow::anyhow!("河面超出两岸"))?;
+        rivers[id].push(f.ids);
+    }
+    let (mut n, mut sum) = (0, 0.);
+    for (tris, river) in rivers.iter().zip(channels) {
+        ensure!(
+            !tris.is_empty() && continuous(tris),
+            "河面断开，请检查河宽和控制点"
+        );
+        let area = tris
+            .iter()
+            .map(|tri| {
+                let [a, b, c] = tri.map(|i| xy(points[i]));
+                cross(a, b, c).abs() * 0.5
+            })
+            .sum::<f64>();
+        ensure!(
+            (area - river.area).abs() <= 1e-8 * river.area.max(1.),
+            "河面未覆盖完整岸线"
+        );
+        sum += area;
+        n += tris.len();
+    }
+    Ok((n, sum))
+}
+
+fn continuous(tris: &[[usize; 3]]) -> bool {
+    let mut sides = BTreeMap::<Edge, Vec<usize>>::new();
+    for (i, &tri) in tris.iter().enumerate() {
+        for side in edges(tri) {
+            sides.entry(side).or_default().push(i);
+        }
+    }
+    let mut visited = BTreeSet::new();
+    let mut todo = vec![0];
+    while let Some(i) = todo.pop() {
+        if !visited.insert(i) {
+            continue;
+        }
+        for side in edges(tris[i]) {
+            todo.extend(sides.remove(&side).unwrap_or_default());
+        }
+    }
+    visited.len() == tris.len()
+}
+
+pub(super) fn verify(
+    w: &World,
+    p: &Patch,
+    m: &Layout,
+    faces: &[Face],
+    channels: &[Channel],
+) -> Result<Report> {
     let n = m.points.len() - w.points.len();
     ensure!(
         faces.len() == p.faces.len() + 2 * n,
@@ -125,7 +188,11 @@ pub(super) fn verify(w: &World, p: &Patch, m: &Layout, faces: &[Face]) -> Result
         .fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], z| {
             [lo.min(z), hi.max(z)]
         });
+    let (river_faces, river_area) = verify_rivers(faces, &m.points, channels)?;
     Ok(Report {
+        river_channels: channels.len(),
+        river_faces,
+        river_area,
         faces_before: p.faces.len(),
         faces_after: faces.len(),
         added_vertices: n,

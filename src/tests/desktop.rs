@@ -44,6 +44,34 @@ fn zoom_preserves_the_point_under_the_cursor() {
     }
 }
 #[test]
+fn three_d_search_centers_the_actual_town_at_close_range() {
+    let ctx = Context::default();
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("map.txt"),
+        MAP.replace("300 1 0", "300 1 2"),
+    )
+    .unwrap();
+    crate::tests::parties(dir.path(), &[("p_town_1", [156., 0.5], 0x4400)]);
+    let w = World::load(dir.path()).unwrap();
+    let mut app = App::load(
+        &ctx,
+        dir.path().to_owned(),
+        w,
+        false,
+        Some("p_town_1".into()),
+        None,
+    )
+    .unwrap();
+    assert_eq!(app.current()["rendering"]["backend"], "atlas");
+    app.open_terrain();
+    let state = app.current();
+    assert_eq!(state["camera"]["center"], serde_json::json!([156., 0.5]));
+    assert_eq!(state["camera"]["z"], state["pin"]["height"]);
+    assert!(state["camera"]["span"].as_f64().unwrap() <= 12.01);
+    assert_eq!(state["rendering"]["backend"], "cpu");
+}
+#[test]
 fn review_starts_collapsed_and_space_compares_without_moving() {
     let ctx = Context::default();
     let (_d, mut app) = session(&ctx);

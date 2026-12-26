@@ -1,7 +1,8 @@
-//! [INPUT]: 原图、Agent 的 JSON 操作以及验收时看到的版本
+//! [INPUT]: 原图、Agent 的 JSON 操作、山脊和河道特征线以及验收时看到的版本
 //! [OUTPUT]: 只读候选预演、当前草稿的计划、网格报告、具体差异和备份路径
 //! [POS]: CLI 和桌面共用的预演入口，只有桌面确认后才调用 apply
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+mod channel;
 mod edit;
 mod geometry;
 mod mesh;

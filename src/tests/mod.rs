@@ -1,10 +1,11 @@
 //! [INPUT]: 临时目录、合成战略地图与单草稿接口
-//! [OUTPUT]: 解析、命令行、版本保护和备份回归测试
+//! [OUTPUT]: 共享合成三角网与解析、地点资源、命令行、版本保护和备份回归测试
 //! [POS]: 仅在测试构建启用，不读取用户 MOD
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 mod editing;
 mod mesh;
 mod navigation;
+mod rivers;
 
 use crate::{
     Action, Args,
@@ -22,7 +23,7 @@ fn fixture() -> TempDir {
     fs::write(dir.path().join("map.txt"), MAP).unwrap();
     dir
 }
-fn grid(cols: usize, rows: usize, kind: impl Fn(usize, usize) -> u32) -> TempDir {
+pub(crate) fn grid(cols: usize, rows: usize, kind: impl Fn(usize, usize) -> u32) -> TempDir {
     let dir = fixture();
     let mut text = format!("{}\n", (cols + 1) * (rows + 1));
     for y in 0..=rows {
@@ -47,7 +48,7 @@ fn grid(cols: usize, rows: usize, kind: impl Fn(usize, usize) -> u32) -> TempDir
     dir
 }
 const FIXED: u64 = 0x4400;
-fn parties(dir: &Path, places: &[(&str, [f64; 2], u64)]) {
+pub(crate) fn parties(dir: &Path, places: &[(&str, [f64; 2], u64)]) {
     let mut text = format!("partiesfile version 1\r\n{0} {0}\r\n", places.len());
     for (i, (id, [x, y], flags)) in places.iter().enumerate() {
         let xy = format!("{x:.6} {y:.6}");
@@ -67,6 +68,30 @@ fn edit() -> Value {
     json!({"ops":[{"op":"paint","at":[1,1],"radius":2,"from":3,"to":11},{"op":"height","id":1,"z":4.25}]})
 }
 
+#[test]
+fn assets_keep_draft_placements_separate_without_game_resources() {
+    let d = grid(12, 12, |_, _| 3);
+    let dir = d.path();
+    parties(dir, &[("p_town_1", [3., 3.], FIXED | 1)]);
+    fs::write(dir.join("map_icons.txt"),
+        "map_icons_file version 1\n2\nflag 1 flag_mesh 0 0 0 0 0 1\n-70.000000 2 122 1 2 3\ncastle 0 stone_town 0.75 0 0\n").unwrap();
+    save(
+        dir,
+        json!({"ops":[{"op":"move","id":"p_town_1","at":[6,5],"yaw":75}]}),
+    );
+    let old = crate::run(dir, Action::Assets, false).unwrap();
+    let new = crate::run(dir, Action::Assets, true).unwrap();
+    assert_eq!(old["icons"], 2);
+    assert_eq!(old["locations"][0]["mesh"], "stone_town");
+    assert_eq!(old["locations"][0]["position"], json!([3., 3., 0.]));
+    assert_eq!(new["locations"][0]["position"], json!([6., 5., 0.]));
+    assert_eq!(new["locations"][0]["scale"], 0.75);
+    assert_eq!(new["locations"][0]["yaw"], 75.);
+    assert_eq!(new["placed"], 0);
+    assert!(new["warnings"][0].as_str().unwrap().contains("module.ini"));
+    assert_eq!(new["forest"]["estimated"], true);
+    assert_eq!(old, crate::run(dir, Action::Assets, false).unwrap());
+}
 #[test]
 fn point_queries_keep_hit_and_page_in_stable_order() {
     let w = World::parse(MAP.to_owned()).unwrap();

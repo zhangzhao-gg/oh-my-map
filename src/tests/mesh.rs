@@ -446,29 +446,30 @@ fn an_agent_can_probe_and_render_a_candidate_without_replacing_the_current_draft
 }
 
 #[test]
-fn readme_and_copied_prompt_share_a_working_remesh_request() {
+fn readme_and_copied_prompt_share_working_mountain_and_river_requests() {
     let d = grid(10, 10, |_, _| 3);
-    let manual = include_str!("../../README.md")
+    let manual: Vec<_> = include_str!("../../README.md")
         .split("```json\n")
-        .find(|part| {
-            part.split("```")
-                .next()
-                .is_some_and(|v| v.contains("\"remesh\""))
-        })
-        .unwrap()
-        .split("```")
-        .next()
-        .unwrap();
+        .skip(1)
+        .filter_map(|part| part.split("```").next())
+        .filter(|s| s.contains("\"remesh\""))
+        .collect();
     let prompt = crate::prompt(None);
-    let example = prompt
+    let examples: Vec<_> = prompt
         .lines()
-        .find(|s| s.starts_with('{') && s.contains("\"remesh\""))
-        .unwrap();
-    let a = dry(d.path(), serde_json::from_str(manual).unwrap());
-    let b = dry(d.path(), serde_json::from_str(example).unwrap());
-    assert_eq!(a.revision, b.revision);
-    assert_eq!(a.meshes.len(), 1);
-    assert!(a.meshes[0].added_vertices > 0 && a.meshes[0].guide_edges > 0);
+        .filter(|s| s.starts_with('{') && s.contains("\"remesh\""))
+        .collect();
+    assert_eq!((manual.len(), examples.len()), (2, 2));
+    for (document, example) in manual.into_iter().zip(examples) {
+        let a = dry(d.path(), serde_json::from_str(document).unwrap());
+        let b = dry(d.path(), serde_json::from_str(example).unwrap());
+        assert_eq!(a.revision, b.revision);
+        assert_eq!(a.meshes.len(), 1);
+        let mesh = &a.meshes[0];
+        assert!(mesh.added_vertices > 0 && mesh.guide_edges > 0);
+        assert_eq!(mesh.river_channels > 0, example.contains("\"river\""));
+        assert!(!a.risk.blocked());
+    }
 }
 
 #[test]

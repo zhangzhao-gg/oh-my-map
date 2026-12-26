@@ -1,8 +1,11 @@
-//! [INPUT]: 平面镜头、拖动与滚轮、原图与草稿的可见版本
-//! [OUTPUT]: 同机位立体预览缓存、深度拾取和贴地的路线投影
+//! [INPUT]: 平面镜头、交互、原图与草稿的可见版本和窗口设备
+//! [OUTPUT]: 同机位显卡纹理或软件帧、深度拾取、地点占地与贴地的路线投影
 //! [POS]: 仅改变观察方式，地点和控制线仍然用世界坐标表达
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
-use super::render::{Buffer, View, draw};
+use super::{
+    gpu::{Desktop, Screen},
+    render::{Buffer, View, draw},
+};
 use crate::{
     analysis::route::Route,
     viewer::{
@@ -18,10 +21,29 @@ use std::time::{Duration, Instant};
 
 pub struct Frame {
     depth: Buffer,
-    color: TextureHandle,
+    color: Color,
+}
+enum Color {
+    Gpu(Box<Screen>),
+    Cpu(TextureHandle),
+}
+impl Color {
+    fn id(&self) -> eg::TextureId {
+        match self {
+            Self::Gpu(s) => s.id,
+            Self::Cpu(t) => t.id(),
+        }
+    }
 }
 
 impl Frame {
+    pub fn site_radius(&self, id: &str) -> Option<f32> {
+        let view = self.depth.lens.view;
+        match &self.color {
+            Color::Gpu(s) if !view.wire && !view.terrain_only => s.site_radius(id),
+            _ => None,
+        }
+    }
     pub fn pick(&self, r: Rect, p: Pos2) -> Option<XY> {
         let [w, h] = self.depth.lens.view.size;
         let ratio = (p - r.min) / r.size();
@@ -57,6 +79,8 @@ impl Frame {
 
 pub struct Orbit {
     pub active: bool,
+    pub terrain_only: bool,
+    pub graphics: Desktop,
     yaw: f64,
     tilt: f64,
     pivot: f64,
@@ -67,6 +91,8 @@ impl Default for Orbit {
     fn default() -> Self {
         Self {
             active: false,
+            terrain_only: false,
+            graphics: Desktop::default(),
             yaw: 17.,
             tilt: 56.,
             pivot: 0.,
@@ -76,6 +102,9 @@ impl Default for Orbit {
     }
 }
 impl Orbit {
+    pub fn center_at(&mut self, height: Option<f64>) {
+        self.pivot = height.unwrap_or(self.pivot);
+    }
     pub fn reset(&mut self, z: f64) {
         self.pivot = z;
         self.yaw = 17.;
@@ -83,6 +112,33 @@ impl Orbit {
     }
     pub fn invalidate(&mut self) {
         self.frames = [None, None]
+    }
+    pub fn invalidate_draft(&mut self) {
+        self.frames[0] = None;
+    }
+    pub fn reload(&mut self, game: Option<std::path::PathBuf>) {
+        self.invalidate();
+        self.graphics.reset(game);
+    }
+    pub fn prepare(&mut self, ctx: &Context, dir: &std::path::Path, base: &World, wire: bool) {
+        if self.active
+            && self
+                .graphics
+                .prepare(ctx, dir, base, !wire && !self.terrain_only)
+        {
+            self.invalidate();
+        }
+    }
+    pub fn info(&self, base: bool) -> serde_json::Value {
+        let screen = self.current(base).and_then(|f| match &f.color {
+            Color::Gpu(s) => Some(s.as_ref()),
+            Color::Cpu(_) => None,
+        });
+        let mut info = self.graphics.info(screen);
+        if !self.active {
+            info["backend"] = "atlas".into();
+        }
+        info
     }
     // ---- 正交视图中，同一像素上的物体投影位移相同，缩放无需借用上一帧深度 ----
     fn translate(&self, c: &mut Camera, pixels: eg::Vec2, units: f64) {
@@ -138,13 +194,14 @@ impl Orbit {
             tilt: self.tilt,
             size,
             wire,
+            terrain_only: self.terrain_only,
         }
     }
     pub fn camera(&self, c: &Camera, wire: bool) -> serde_json::Value {
         let [x, y] = [c.screen.width(), c.screen.height()];
         let view = self.view(c, wire, [x as usize, y as usize]);
         serde_json::json!({"mode":if self.active{"3d"}else{"map"},"center":view.center,"span":view.span,"size":view.size,"z":if self.active{view.z}else{0.},
-            "tilt":if self.active{view.tilt}else{0.},"yaw":if self.active{view.yaw}else{0.},"wire":view.wire})
+            "tilt":if self.active{view.tilt}else{0.},"yaw":if self.active{view.yaw}else{0.},"wire":view.wire,"terrain_only":!self.active||self.terrain_only})
     }
     pub fn current(&self, base: bool) -> Option<&Frame> {
         if self.active {
@@ -157,7 +214,9 @@ impl Orbit {
         let moving = self
             .moved
             .is_some_and(|t| t.elapsed() < Duration::from_millis(110));
-        let budget = if moving {
+        let budget = if self.graphics.ready() {
+            5_000_000.
+        } else if moving {
             ctx.request_repaint_after(Duration::from_millis(120));
             320_000.
         } else {
@@ -173,21 +232,44 @@ impl Orbit {
             self.moved = Some(Instant::now());
         }
         let view = self.view(c, wire, self.resolution(p.ctx(), c.screen));
-        let slot = &mut self.frames[base as usize];
-        if slot.as_ref().is_none_or(|f| f.depth.lens.view != view) {
-            let (image, depth) = draw(w, view);
-            let color = p
-                .ctx()
-                .load_texture("terrain", image, eg::TextureOptions::LINEAR);
-            *slot = Some(Frame { depth, color });
+        let idx = base as usize;
+        if self.frames[idx]
+            .as_ref()
+            .is_none_or(|f| f.depth.lens.view != view)
+        {
+            let old = self.frames[idx].take();
+            self.frames[idx] = Some(self.render(w, view, p.ctx(), old));
         }
-        let texture = &slot.as_ref().unwrap().color;
+        let texture = &self.frames[idx].as_ref().unwrap().color;
         p.image(
             texture.id(),
             c.screen,
             Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
             C::WHITE,
         );
+    }
+    fn render(&mut self, w: &World, view: View, ctx: &Context, old: Option<Frame>) -> Frame {
+        if self.graphics.ready() {
+            let previous = old.and_then(|f| match f.color {
+                Color::Gpu(s) => Some(s),
+                Color::Cpu(_) => None,
+            });
+            match self.graphics.draw(w, view, previous) {
+                Ok(screen) => {
+                    return Frame {
+                        depth: Buffer::projected(w, view),
+                        color: Color::Gpu(screen),
+                    };
+                }
+                Err(e) => {
+                    self.graphics.fail(e);
+                    self.invalidate();
+                }
+            }
+        }
+        let (image, depth) = draw(w, view);
+        let color = Color::Cpu(ctx.load_texture("terrain", image, eg::TextureOptions::LINEAR));
+        Frame { depth, color }
     }
 }
 

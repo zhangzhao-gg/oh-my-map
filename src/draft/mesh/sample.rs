@@ -1,4 +1,4 @@
-//! [INPUT]: 原图的接缝、远近点距、锚点与三维控制折线
+//! [INPUT]: 原图的接缝、远近点距、锚点、三维控制折线与河道断面
 //! [OUTPUT]: 按稳定次序布置的局部顶点、硬高度、地表交点和待约束的边
 //! [POS]: 先布特征点，再填充坡面，可重新利用原有内部编号
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -267,13 +267,29 @@ impl<'a> Sampler<'a> {
     }
 }
 
-pub(super) fn distribute(w: &World, s: &Spec, p: &Patch) -> Result<Layout> {
+pub(super) fn distribute(w: &World, s: &Spec, p: &Patch, channels: &[Channel]) -> Result<Layout> {
     let mut sampler = Sampler::new(w, p, s);
     for &anchor in &s.anchors {
         sampler.anchor(anchor)?;
     }
     for line in &s.lines {
         sampler.guide(line)?
+    }
+    // ---- 河心、两岸与断面分别布线，断面经过同一个河心控制点 ----
+    for channel in channels {
+        let mut guide = |path| {
+            sampler.guide(&Line {
+                kind: Kind::River,
+                path,
+                width: None,
+            })
+        };
+        for bank in [0, 2] {
+            guide(channel.sections.iter().map(|s| s[bank]).collect())?;
+        }
+        for section in &channel.sections {
+            guide(section.to_vec())?;
+        }
     }
     sampler.scatter(s)?;
     Ok(sampler.layout)

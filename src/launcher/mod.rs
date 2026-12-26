@@ -1,5 +1,5 @@
-//! [INPUT]: 可选的命令行地图与立体视图、文件选择、拖放与地图视口的导航请求
-//! [OUTPUT]: 单个原生窗口中的启动页、最近打开、异步载入与直接验收
+//! [INPUT]: 窗口图形设备、可选的命令行地图与立体视图、文件选择、拖放与地图视口的导航请求
+//! [OUTPUT]: 单个原生窗口中的启动页、最近打开、本体路径、异步载入与直接验收
 //! [POS]: 桌面入口，管理地图会话与本机记录，地图写入仍需用户在 viewer 确认
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 mod contours;
@@ -8,7 +8,7 @@ mod local;
 #[cfg(test)]
 #[path = "../tests/launcher.rs"]
 mod tests;
-pub use local::current;
+pub use local::{current, remember_game, saved_game};
 
 use crate::{
     analysis::route::Query,
@@ -24,6 +24,7 @@ use std::{
     sync::mpsc::{self, Receiver, TryRecvError},
 };
 
+#[derive(Clone)]
 pub struct Target {
     pub dir: PathBuf,
     pub draft: bool,
@@ -239,13 +240,16 @@ impl Desktop {
     }
 }
 impl eframe::App for Desktop {
-    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
         if let Some(done) = self.loading.as_ref().and_then(Loading::poll) {
             self.finish(done);
         }
         if let Some(task) = &self.loading {
             self.home.show(ctx, &mut self.local, Some(&task.title));
             return;
+        }
+        if let Some(app) = &mut self.map {
+            app.attach_device(frame.wgpu_render_state());
         }
         let action = self.page(ctx);
         if ctx.input(|i| !i.raw.hovered_files.is_empty())
@@ -266,7 +270,18 @@ impl eframe::App for Desktop {
     }
 }
 pub fn open(initial: Option<Target>) -> Result<()> {
+    if std::env::var_os("OH_MY_MAP_SOFTWARE").is_none_or(|v| v != "1") {
+        match window(initial.clone(), eframe::Renderer::Wgpu) {
+            Ok(()) => return Ok(()),
+            Err(eframe::Error::Wgpu(_)) => {}
+            Err(e) => anyhow::bail!("{e}"),
+        }
+    }
+    window(initial, eframe::Renderer::Glow).map_err(|e| anyhow::anyhow!("{e}"))
+}
+fn window(initial: Option<Target>, renderer: eframe::Renderer) -> eframe::Result {
     let options = eframe::NativeOptions {
+        renderer,
         viewport: eg::ViewportBuilder::default()
             .with_inner_size([1320., 820.])
             .with_min_inner_size([820., 540.])
@@ -284,5 +299,4 @@ pub fn open(initial: Option<Target>) -> Result<()> {
             )?))
         }),
     )
-    .map_err(|e| anyhow::anyhow!("{e}"))
 }

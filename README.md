@@ -4,7 +4,7 @@
 
 > 这片山只有外围高，里面是平的。把它改成连绵的山脉，留两道山口，检查山脚几座城之间还能不能通行。
 
-Agent 可以重排顶点和三角面、沿山脊与谷底塑形，也能造林、开河或调整城镇位置。你可以在平面地图和可旋转的 3D 地形之间切换，同角度对比原图和草稿。
+Agent 可以重排顶点和三角面，沿山脊、谷底和河岸布线，也能造林或移动城镇。按 `3` 看立体地形和 MOD 里的城镇、村庄、桥梁。按住空格看原图，松开看草稿。Agent 还能生成一份可拖动对比的本地报告。
 
 ## 从首页开始
 
@@ -24,17 +24,30 @@ Agent 可以重排顶点和三角面、沿山脊与谷底塑形，也能造林�
 
 每个 MOD 只有一份当前草稿。关闭窗口后草稿仍在。命令行只能提交草稿，正式写入需要在桌面确认。
 
+### 看城镇与森林
+
+在立体视图中搜索城镇可直接拉近查看。远处显示地点标记，近处留出模型。要看山坡和河岸，可以在图层里选择 **仅看地形**。打开网格时也会隐藏模型和树木。
+
+模型读取 `map_icons.txt`、`parties.txt` 和 BRF 分件，位置、朝向、缩放取自地图数据。颜色使用 DDS 底图、顶点色和预览光照。树种和森林范围来自 MOD，树木的位置与数量按地形估算。地表颜色、阴影和树木分布与游戏可能有差异。
+
+找不到本体资源时，在地图菜单关联含 `CommonRes` 的战团目录，或用 `--game` 临时指定。用 `assets` 查看缺失原因、各分件和贴图的来源。若某个材质只在未注册的独立材质包里有唯一匹配，预览会标注 `supplemental`，并保留提示。程序不会改写 BRF、DDS 或 `module.ini`。
+
 ## 构建与运行
 
-安装支持 Rust 2024 和文件锁的稳定工具链。在项目根目录构建，直接运行可查看首页。指定 MOD 路径可跳过首页。
+安装支持 Rust 2024 和文件锁的稳定工具链。首次构建需要下载锁定版本的 [OpenBRF Studio 资源读取库](https://github.com/zhangzhao-gg/openbrf_studio)。运行时无需另装 Studio。直接启动可查看首页，指定 MOD 路径可跳过首页。
 
 ```sh
 cargo build --release --locked
 ./target/release/oh-my-map
 ./target/release/oh-my-map --module "/path/to/MyMod" view
+./target/release/oh-my-map --module "/path/to/MyMod" --game "/path/to/Warband" view --3d
 ```
 
 macOS 可运行 `./package-macos.sh` 生成本机签名的 `target/preview.noindex/<版本>/oh-my-map.app`。程序不含游戏或 MOD 数据。测试运行 `cargo test --locked`，只使用临时地图。
+
+立体视图和命令行共用 wgpu。桌面启动遇到显卡兼容问题时，可设置环境变量 `OH_MY_MAP_SOFTWARE=1` 重启。出图支持 `--backend auto`、`gpu` 和 `cpu`。自动模式优先使用显卡，软件模式仅绘制地形。用 `--terrain-only` 主动跳过模型加载。
+
+可选的本机测试需要图形设备和一份含河道的完整方案。将 `OH_MY_MAP_BENCH` 指向测试用 MOD 目录，`OH_MY_MAP_PROPOSAL` 指向方案 JSON 文件。执行 `cargo test --release --locked -- --include-ignored --test-threads=1 --nocapture` 可检查 GPU 读回、旋转耗时和网格写回。写回用例会另建临时目录复制地图，核对备份和重读结果。
 
 ## Agent 接口
 
@@ -42,7 +55,7 @@ macOS 可运行 `./package-macos.sh` 生成本机签名的 `target/preview.noind
 
 | 返回状态 | 处理方式 |
 | --- | --- |
-| `open` | 从 `module` 取得目录。用 `base`、`view`、`draft_revision`、`pin` 和 `camera` 核对版本、标记与机位。若 `needs_review` 为真，先核对窗口内的错误。 |
+| `open` | 从 `module` 取得目录。用 `base`、`view`、`draft_revision`、`pin` 和 `camera` 核对版本、标记与机位。`rendering` 显示绘制方式和资源加载状态。若 `needs_review` 为真，先核对窗口内的错误。 |
 | `none` | 当前没有打开地图。让用户在首页打开 MOD，或提供明确的目录。 |
 | `multiple` | `windows` 列出多个已打开的地图。先与用户核对目标，避免将其他窗口的标记混入方案。 |
 
@@ -62,9 +75,11 @@ oh-my-map suggest 江户 --radius 15 --spacing 3 --count 5
 | 地形面积、桥面、航线和网格问题 | `analyze` |
 | 只走陆路、允许航线时各有哪些连通区域 | `connectivity` |
 | 地点名称、编号、朝向或图标 | `find 查询词`，加 `--all` 包含隐藏和非固定记录 |
+| 固定地点用到的 BRF 分件、DDS、实例和缺失提示 | `assets` 或 `assets --draft` |
 | 一处的高度、坡度、三角面、顶点和附近地点 | `near X Y`，用 `--offset` 和 `--limit` 分页 |
 | 选区边界、高度分布、典型边长与建议点距 | `survey --polygon '[[1,1],[9,1],[9,9],[1,9]]' --edges` |
 | 以当前机位出图或查看草稿连线 | `render --window --out view.png` 或 `render --draft --wire --out mesh.png` |
+| 对比改动、检查陡坡和必通路线 | `proof --request @plan.json --out preview` 或 `proof --draft --out review-v2` |
 | 两点能否通行、经过哪些桥、走多长的水路 | `route 起点 终点`，加 `--land-only` 限定陆路 |
 | 附近有哪些地势平缓、离其他地点足够远的位置 | `suggest 目标` |
 | 全图问题及草稿新增的风险 | `validate` 和 `validate --draft` |
@@ -107,12 +122,17 @@ oh-my-map survey --polygon '[[1,1],[9,1],[9,9],[1,9]]' --clearance 1 --edges
 
 ```sh
 oh-my-map draft --request @mountain.json --dry-run
+oh-my-map proof --request @mountain.json --out mountain-review
 oh-my-map render --focus "5,5" --span 12 --tilt 55 --yaw 17 --out before.png
 oh-my-map render --request @mountain.json --focus "5,5" --span 12 --tilt 55 --yaw 17 --out after.png
 oh-my-map render --request @mountain.json --focus "5,5" --span 12 --tilt 0 --wire --out mesh.png
 ```
 
-试绘只输出指定的新 PNG。`--request` 表示相对原图的完整候选，不会叠加或替换当前草稿。若要续改，可从 `review.request` 取回已有操作和必通路线再合成完整候选。窗口已打开时用 `render --window --request @mountain.json --out option.png` 沿用当前机位。加 `--pixels '[[200,180],[320,230]]'` 可读取输出图上可见地表的坐标、高度和地形。像素从 PNG 左上角的 `[0,0]` 开始，按列、行排列，不含工具栏和文字。
+打开 `mountain-review/index.html`，拖动分界线对比改动，切换斜视、俯视和线框查看细节。点开下方的路线摘要，可直接查看距离变化和检查提示。这个文件夹包含六张 PNG 和一份 `report.json`。分享时请保留整个文件夹。`checks.route_comparison` 比较请求中每条必通路线改造前后的通行和距离，`checks.over_45_degrees` 统计改动区的陡坡面。即使有阻断项也能出图，仍需检查 `blocked` 和 `findings`。
+
+`proof` 写入新文件夹，`render` 只写一张新 PNG。两者都不会覆盖已有输出。`--request` 使用相对原图的完整候选，不会叠加或替换当前草稿。续改时可取回 `review.request`，保留已有操作和必通路线再合成完整候选。
+
+用 `render --window --request @mountain.json --out option.png` 沿用窗口机位。平面窗口对应俯视地形。独立出图时，用 `render --focus p_town_1 --out town.png` 可直接查看地点近景。加 `--pixels '[[200,180],[320,230]]'` 可读出地表坐标、高度和地形，房屋和树冠下方取地面。像素从输出 PNG 左上角的 `[0,0]` 开始，按列、行排列，不含工具栏和文字。
 
 核对 `meshes` 中的面数、增删边数、最小内角和面积误差。`min_angle_at` 标出最小内角所在面的中心，`below_5_degrees` 统计小于 5° 的面。结合 `findings` 和 `routes` 排查过陡坡面和断路。`enclosed` 表示改动区内有未接通外围的可走地面，核对它是否应当封闭。满意后按下文的单草稿流程提交，用 `view --draft --3d` 验收。
 
@@ -124,12 +144,35 @@ oh-my-map render --request @mountain.json --focus "5,5" --span 12 --tilt 0 --wir
 | `outer_spacing` | 可选。离开特征线或锚点后放宽点距，最大值为 `spacing` 的 1 到 4 倍。省略时按统一点距布点。 |
 | `resample` | 默认保留原有 XY。开启后重新分布内部顶点，允许新增点。不会删除旧编号，点太少时请减小点距。 |
 | `lines`、`anchors` | 折线 `path` 和单独锚点使用绝对 XYZ。`ridge` 控制山脊，`valley` 控制谷底，`width` 是单侧影响距离，默认 5 倍点距。`edge` 指定连边，不带宽度。交汇处写同一个 XYZ 点。同一 XY 只能有一个高度。 |
+| `lines` 里的 `river` | 河心线按上游到下游排列，Z 是水面高度。必填 `width` 表示全宽。用一个数保持等宽，或为每个河心控制点给出一个正数，例如 `[0.5, 1, 1.3]`。 |
 | `base`、`blend` | 坡面的底高默认取原图插值。可设统一底高消去原有平台。拼接处按距离过渡，默认宽度为两倍点距，边界顶点固定。 |
 | `cover` | 默认沿用地表分界。需要改变地表时，才设 `"cover":{"ground":3,"bands":[{"above":4,"terrain":1}]}`。按面上三个顶点的平均高度从低到高分带。先用 `inspect` 核对地形号和通行规则。 |
 
 重建会绕开地点、桥面、水域、河道、航线、非零标记面及特殊材质。`remesh` 不接受 `allow_protected: true`。每份草稿最多重建 8 个选区，每个选区最多 64 条特征线，折线控制点与独立锚点合计不超过 512 个。原始面数与重建顶点数各限 16,384。可分区处理。重布后的内部编号代表新几何，继续精调前用 `near --draft` 重新核对。
 
 [设计依据和算法取舍](src/draft/mesh/DESIGN.md) 包含有关战团格式、特征线、布点、三角化和验收的资料。
+
+### 例子 · 在两座山之间开河
+
+原网格够密时，用 `op: river` 沿 XY 折线修改现有地形面。需要控制两岸位置和水面高程时，用 `remesh` 里的 `kind: river`。下面的例子仍然使用 10 × 10 平面网格，存为 `river.json`。
+
+```json
+{
+  "ops": [{
+    "op": "remesh",
+    "polygon": [[1,1], [9,1], [9,9], [1,9]],
+    "spacing": 0.48,
+    "resample": true,
+    "lines": [
+      {"kind": "river", "path": [[2,4,-0.1], [5,5,-0.2], [8,4,-0.3]], "width": [0.5, 1, 1.3]}
+    ]
+  }]
+}
+```
+
+执行 `oh-my-map proof --request @river.json --out river-review`。在俯视图核对两岸，在网格图查看弯道。报告的 `meshes` 列出河道数 `river_channels`、河面数 `river_faces` 和投影面积 `river_area`。
+
+水面允许水平或向下。工具沿河心、两岸与断面连边，检查水面连通和面积。请确认 MOD 以 8 号地形表示河流。河道必须完整落在可改陆地内，避开桥梁、已有水域、其他控制线和保护区。暂不处理河流交汇、自动架桥或水流模拟。
 
 ### 例子 · 在江户附近造林
 

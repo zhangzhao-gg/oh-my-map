@@ -1,5 +1,5 @@
-//! [INPUT]: 草稿差异、网格重建统计、检查结果、当前地点与图层
-//! [OUTPUT]: 按需展开的验收详情、定位操作、启动页导航和二次确认
+//! [INPUT]: 草稿差异、网格重建统计、检查结果、当前地点、图层和模型读取状态
+//! [OUTPUT]: 按需展开的验收详情、本体关联、定位操作、启动页导航和二次确认
 //! [POS]: 只在确认弹窗中把用户看到的草稿版本交给写入层
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::relief::{ink, pigment};
@@ -184,6 +184,9 @@ impl App {
                     format!("{} 个顶点 · {} 个面", w.points.len(), w.faces.len()),
                 );
                 pair(ui, "规则来源", w.rules.evidence);
+                if self.orbit.active {
+                    self.render_info(ui);
+                }
                 pair(
                     ui,
                     "版本",
@@ -212,6 +215,57 @@ impl App {
             });
         });
     }
+    fn render_info(&mut self, ui: &mut eg::Ui) {
+        let info = self.orbit.info(self.showing_base());
+        let backend = info["device"].as_str().unwrap_or("软件地形");
+        ui.horizontal(|ui| {
+            ui.add_sized(
+                [81., 22.],
+                eg::Label::new(hint("立体视图")).halign(eg::Align::Min),
+            );
+            ui.add(eg::Label::new(backend).truncate())
+                .on_hover_text(info["error"].as_str().unwrap_or(backend));
+        });
+        if info["loading"] == true {
+            ui.label(hint("正在读取地点模型和森林…"));
+        } else if let Some(a) = info.get("assets") {
+            let warnings = a["warnings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str())
+                .collect::<Vec<_>>();
+            let mut summary = format!(
+                "地点 {}/{} · 树木约 {} 棵",
+                a["placed"], a["sites"], a["forest"]["instances"]
+            );
+            if !warnings.is_empty() {
+                summary.push_str(&format!(" · {} 条提示", a["warning_count"]));
+            }
+            ui.label(hint(&summary)).on_hover_text(warnings.join("\n"));
+        }
+        let game = info["game"].as_str();
+        let title = if game.is_some() {
+            "更换战团本体"
+        } else {
+            "关联战团本体"
+        };
+        if button(ui, Icon::Folder, title, Style::Plain)
+            .on_hover_text(game.unwrap_or("选择含 CommonRes 的目录"))
+            .clicked()
+            && let Some(dir) = rfd::FileDialog::new()
+                .set_title("选择战团本体目录")
+                .pick_folder()
+        {
+            match crate::launcher::remember_game(&dir) {
+                Ok(()) => {
+                    self.orbit.reload(Some(dir));
+                    ui.ctx().request_repaint();
+                }
+                Err(e) => self.message(e.to_string()),
+            }
+        }
+    }
     fn layer_panel(&mut self, ctx: &Context) {
         area(
             ctx,
@@ -228,6 +282,12 @@ impl App {
                     ui.checkbox(&mut self.layers.places, "地点与名称");
                     if !self.orbit.active {
                         ui.checkbox(&mut self.layers.lanes, "航线");
+                    } else if self.orbit.graphics.ready() {
+                        ui.add_enabled(
+                            !self.layers.mesh,
+                            eg::Checkbox::new(&mut self.orbit.terrain_only, "仅看地形"),
+                        )
+                        .on_hover_text("隐藏地点模型和估算森林。线框下自动隐藏。");
                     }
                     ui.checkbox(&mut self.layers.mesh, "三角网格");
                     if !self.routes.is_empty() {

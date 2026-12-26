@@ -1,7 +1,8 @@
 //! [INPUT]: MOD 地图、地点、源码与自定义规则
-//! [OUTPUT]: 统一的地图模型、查询、候选源码、指纹及精确变更集
+//! [OUTPUT]: 地图与静态模型索引、查询、候选源码、指纹及精确变更集
 //! [POS]: CLI 和窗口的只读原件，拓扑变动后重建空间索引
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+pub mod assets;
 pub mod grid;
 pub mod rules;
 mod sites;

@@ -1,0 +1,92 @@
+<!doctype html>
+<!--
+[INPUT]: 三组同机位 PNG、静态报告数字和报告链接
+[OUTPUT]: 可离线打开的拖动比较页和路线、风险摘要
+[POS]: proof 导出的本地验收材料，不提供草稿写回
+[PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+-->
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>地图对比 · oh-my-map</title>
+<style>
+:root{color-scheme:dark;--amber:#ffc271;--fg:#eff2f4;--muted:#a7b6bf;--line:#32424c}
+*{box-sizing:border-box}
+body{margin:0;background:#0e151b;color:var(--fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft Yahei",sans-serif}
+main{width:min(94vw,1550px);margin:auto;padding:clamp(16px,3.5vh,50px) 0 32px}
+header,section,footer,nav,.note,.brand {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,section,footer{justify-content:space-between}
+.brand{font-size:19px;font-weight:730;letter-spacing:-.6px}
+.version{color:var(--muted);font:12px ui-monospace,monospace;letter-spacing:.04em}
+svg{color:var(--amber)}
+nav{padding:4px;background:#19242d;border:1px solid var(--line);border-radius:12px;gap:2px}
+button,a{font:inherit;text-decoration:none;color:var(--muted)}
+button{border:0;background:none;padding:6px 18px;border-radius:8px;cursor:pointer}
+button:hover,a:hover{color:white}
+button[aria-pressed=true]{background:#36434a;color:var(--amber);font-weight:600}
+figure{--split:38%;position:relative;isolation:isolate;overflow:hidden;margin:22px auto 10px;border-radius:13px;user-select:none;background:#1d2a33;outline:1px solid var(--line);max-width:100%;width:fit-content}
+img{display:block;max-width:100%;height:auto;max-height:72vh;pointer-events:none}
+#before{position:absolute;inset:0;width:100%;height:100%;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.pill{position:absolute;top:16px;padding:5px 13px;font-size:13px;letter-spacing:.05em;background:#0c151ed9;border:1px solid #ffffff25;border-radius:7px;pointer-events:none}
+.left{left:16px}.right{right:16px;color:var(--amber)}
+.divider{position:absolute;inset:0 auto 0 var(--split);width:2px;margin-left:-1px;background:var(--amber);box-shadow:0 0 12px #02111ca1;pointer-events:none}
+.divider::after{content:"‹  ›";white-space:pre;display:grid;place-items:center;width:38px;height:38px;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font:20px/1 system-ui;border-radius:50%;border:1px solid var(--amber);color:var(--amber);background:#101920e8}
+input{appearance:none;position:absolute;inset:0;margin:0;width:100%;height:100%;cursor:ew-resize;touch-action:pan-y;background:transparent;opacity:0}
+input::-webkit-slider-thumb{width:1px;appearance:none}
+input::-moz-range-thumb{width:1px}
+figure:focus-within{outline:2px solid var(--amber);outline-offset:3px}
+section,footer{color:var(--muted);font-size:13px}
+footer{border-top:1px solid var(--line);margin-top:22px;padding-top:17px;font-size:14px}
+.note{gap:20px}
+b{font-weight:600;color:var(--fg)}
+a{color:var(--amber)}
+details{margin:16px 0;color:var(--muted)}
+summary{width:fit-content;max-width:100%;cursor:pointer;color:var(--amber);padding:6px 0}
+h3{font-size:15px;color:var(--fg);margin:22px 0 0}small{font-weight:400;color:var(--muted);margin-left:4px}
+ul{list-style:none;padding:0;margin:4px 0}li{display:flex;gap:10px;justify-content:space-between;padding:9px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+li span+span{flex:none;font-variant-numeric:tabular-nums;color:var(--fg)}
+.warn{color:#ff9b89}details p{font-size:13px}
+@media(max-width:720px){main{width:94vw}header{gap:15px}nav{order:3;width:100%}button{flex:1;padding:6px 4px}figure{margin-top:12px}.pill{top:8px;padding:2px 6px}.left{left:8px}.right{right:8px}.note{gap:9px}footer{margin-top:12px}section{font-size:12px}}
+</style>
+<main>
+<header>
+  <div class="brand"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 6 9 3l6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15"/><path d="m3 14 4-4 4 3 5-4 5 3"/></svg>oh-my-map <span class="version">{{version}}</span></div>
+  <nav aria-label="观察方式"><button data-key="perspective" aria-pressed="true">立体</button><button data-key="top" aria-pressed="false">俯视</button><button data-key="wire" aria-pressed="false">线框</button></nav>
+  <a href="report.json">原始数据 ↗</a>
+</header>
+<figure>
+  <img id="after" src="perspective-after.png" alt="{{label}}的立体视图">
+  <img id="before" src="perspective-before.png" alt="原图的立体视图">
+  <div class="pill left">原图</div><div class="pill right">{{label}}</div>
+  <div class="divider"></div>
+  <input type="range" aria-label="左侧原图显示比例" value="38" min="0" max="100" step="0.5">
+</figure>
+<section><span>拖动分界线，或用左右方向键对比</span><span>{{device}} · 同一机位</span></section>
+<footer>
+  <div class="note"><span>变动顶点 <b>{{vertices}}</b></span><span>变动三角面 <b>{{faces}}</b></span><span>变动地点 <b>{{sites}}</b></span></div>
+  <div class="note"><span>检查提示 <b>{{count}}</b></span><b>{{status}}</b></div>
+</footer>
+{{details}}
+</main>
+<script>
+const figure=document.querySelector('figure'),range=figure.querySelector('input')
+const buttons=document.querySelectorAll('button')
+function split(){
+  figure.style.setProperty('--split',range.value+'%')
+  const width=figure.clientWidth
+  figure.querySelector('.left').hidden=width*range.value/100<94
+  figure.querySelector('.right').hidden=width*(100-range.value)/100<94
+}
+range.addEventListener('input',split)
+window.addEventListener('resize',split)
+window.addEventListener('load',split)
+for(const button of buttons)button.addEventListener('click',()=>{
+  for(const el of buttons)el.setAttribute('aria-pressed',String(el===button))
+  for(const side of ['before','after']){
+    const img=document.getElementById(side)
+    img.src=button.dataset.key+'-'+side+'.png'
+    img.alt=(side==='before'?'原图':'{{label}}')+'的'+button.textContent+'视图'
+  }
+})
+</script>
+</html>

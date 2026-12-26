@@ -8,7 +8,11 @@ description = "Review agent-authored world map drafts for Mount & Blade: Warband
 [dependencies]
 anyhow = "1"
 clap = { version = "4.5", features = ["derive"] }
-eframe = { version = "0.33", default-features = false, features = ["glow","default_fonts","x11","wayland"] }
+eframe = { version = "0.33", default-features = false, features = ["wgpu", "glow", "default_fonts", "x11", "wayland"] }
+wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "metal", "vulkan", "gles"] }
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"
+openbrf-studio = { git = "https://github.com/zhangzhao-gg/openbrf_studio.git", rev = "078a0b511d364889a16c036d8a3c3dd266812277", default-features = false }
 rfd = "0.15"
 serde = {version="1",features=["derive"]}
 serde_json = "1"

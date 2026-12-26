@@ -1,8 +1,8 @@
-//! [INPUT]: parties.txt、中文名称、图标表和地点分类规则
+//! [INPUT]: parties.txt、中文名称、assets 解析的图标表和地点分类规则
 //! [OUTPUT]: 活动地点、隐藏与禁用记录、编译文件中的精确数字区间
 //! [POS]: world 的地点读取和字节保真回写，与 source 共同维护位置
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
-use super::{ICONS, Inputs, NAMES, PARTIES, Patch, XY, rules::Config};
+use super::{Inputs, NAMES, PARTIES, Patch, XY, assets, rules::Config};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -120,20 +120,6 @@ fn kind(id: &str, icon: &str, config: &Config) -> Kind {
         _ => Kind::Other,
     }
 }
-fn icons(raw: &[u8]) -> Vec<String> {
-    let text = String::from_utf8_lossy(raw);
-    text.lines()
-        .skip(2)
-        .filter_map(|l| {
-            let mut cols = l.split_whitespace();
-            let name = cols.next()?;
-            if name.parse::<i64>().is_ok() || cols.clone().count() < 4 {
-                return None;
-            }
-            Some(name.to_ascii_lowercase())
-        })
-        .collect()
-}
 fn name(id: &str, raw: &str, names: &HashMap<&str, &str>, kind: Kind) -> String {
     let translated = names
         .get(id)
@@ -165,7 +151,7 @@ fn record(
     r: &[&[u8]],
     bearing: Option<&[u8]>,
     labels: &HashMap<&str, &str>,
-    icons: &[String],
+    icons: &[assets::Icon],
     config: &Config,
 ) -> Result<Place> {
     ensure!(r.len() >= 22, "地点字段不完整");
@@ -173,7 +159,7 @@ fn record(
     let flags = std::str::from_utf8(r[5])?.parse::<u64>()?;
     let icon = icons
         .get((flags & 255) as usize)
-        .cloned()
+        .map(|i| i.name.clone())
         .unwrap_or_default();
     let kind = kind(&id, &icon, config);
     let original_name = String::from_utf8_lossy(r[4]).into_owned();
@@ -219,7 +205,7 @@ pub fn read(inputs: &Inputs, config: &Config) -> Result<(Vec<Place>, Vec<Place>)
         .lines()
         .filter_map(|line| line.split_once('|'))
         .collect::<HashMap<_, _>>();
-    let icons = icons(inputs.bytes(ICONS));
+    let icons = assets::icons(inputs);
     let lines: Vec<_> = raw
         .split(|b| *b == b'\n')
         .filter(|l| !l.iter().all(u8::is_ascii_whitespace))

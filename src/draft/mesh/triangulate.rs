@@ -1,4 +1,4 @@
-//! [INPUT]: 采样点、边界、地形分界与三维控制线
+//! [INPUT]: 采样点、边界、地形分界、三维控制线与闭合河岸
 //! [OUTPUT]: 缝回原面槽位的局部三角网，增量只追加到表尾
 //! [POS]: Spade 处理平面约束，世界坐标负责高度、朝向和地形归属
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -94,6 +94,7 @@ pub(super) fn assign(
     p: &Patch,
     points: &[Point],
     tris: Vec<Triangle>,
+    channels: &[Channel],
 ) -> Result<Vec<Face>> {
     let old: BTreeMap<_, _> = p
         .faces
@@ -105,7 +106,12 @@ pub(super) fn assign(
     let mut extra = Vec::new();
     for (ids, parent) in tris {
         let z = ids.iter().map(|&i| points[i][2]).sum::<f64>() / 3.;
-        let terrain = shape::cover(s, w.faces[parent].terrain, z);
+        let center = [0, 1].map(|k| ids.iter().map(|&i| points[i][k]).sum::<f64>() / 3.);
+        let terrain = if channels.iter().any(|c| c.contains(center)) {
+            8
+        } else {
+            shape::cover(s, w.faces[parent].terrain, z)
+        };
         let mut f = Face {
             terrain,
             flags: 0,

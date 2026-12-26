@@ -1,5 +1,5 @@
 //! [INPUT]: 有固定 XY 的顶点和三角面
-//! [OUTPUT]: 点选、插值高度、坡度、共享边邻接和无效面统计
+//! [OUTPUT]: 点选、同时返回面号与插值高度的取样、坡度、共享边邻接和无效面统计
 //! [POS]: world 的只读平面索引，仅在顶点 XY 和三角面连接不变时共享
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::{Face, Point, World, XY, dist, xy};
@@ -25,11 +25,15 @@ pub fn slope(w: &World, id: usize) -> f64 {
 // ---- 高度随草稿变化，按命中面的重心坐标取当前值 ----
 impl World {
     pub fn height(&self, p: XY) -> Option<f64> {
+        self.surface(p).map(|(_, z)| z)
+    }
+    pub(crate) fn surface(&self, p: XY) -> Option<(usize, f64)> {
         let face = self.locate(p)?;
         let [a, b, c] = self.faces[face].ids.map(|v| self.points[v]);
         let [x, y, z] = [a, b, c].map(xy);
         let den = cross(x, y, z);
-        Some((a[2] * cross(y, z, p) + b[2] * cross(z, x, p) + c[2] * cross(x, y, p)) / den)
+        let h = (a[2] * cross(y, z, p) + b[2] * cross(z, x, p) + c[2] * cross(x, y, p)) / den;
+        Some((face, h))
     }
 }
 pub struct Grid {
