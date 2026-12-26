@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://openbrfstudio.okethan.com/oh-my-map/en/#download"><img src="badges/preview.svg" alt="Release v0.4.0"></a>
+  <a href="https://openbrfstudio.okethan.com/oh-my-map/en/#download"><img src="badges/preview.svg" alt="Release v0.4.1"></a>
   <a href="guide.md#看地图验收草稿"><img src="badges/view.svg" alt="2D and 3D map"></a>
   <a href="guide.md#agent-接口"><img src="badges/agent.svg" alt="Agent · CLI · JSON"></a>
   <a href="guide.md#构建与运行"><img src="badges/stack.svg" alt="Rust · egui · wgpu"></a>

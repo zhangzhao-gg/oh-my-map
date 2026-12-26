@@ -10,11 +10,12 @@ docs/                英文首页、使用手册、徽章和飞驒山地实图�
 Cargo.toml           构建配置与应用版本
 Cargo.lock           锁定依赖
 package-macos.sh     本机 Apple 应用按版本打包与签名检查
-app-icon.svg         折叠地图图标，打包时生成多尺寸 icns
+app-icon.svg         沿用窗口 Icon::Logo 的三片折页，生成各平台图标
 README.md            中文首页、山地改造实测、草稿验收和源码运行入口
 .gitignore           排除构建、草稿和游戏数据
 ```
 
+2026-12-26 0.4.1 应用图标改用地图窗口的纯色折页。改动 app-icon.svg 时同步 tools 内的 PNG 和 ICO。
 2026-12-26 0.4 增加单草稿版本历史与恢复，桌面自动检查签名更新，安装由用户逐次授权。
 
 开发用 cargo fmt、cargo test --locked、cargo clippy --locked --all-targets -- -D warnings。写回只在临时副本验收。地图原始地形号与 MOD 用途分开，通行按共享边估算。

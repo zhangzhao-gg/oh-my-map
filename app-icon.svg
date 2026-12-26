@@ -1,28 +1,14 @@
 <!--
- [INPUT]: 桌面地图的折页标记、青黑与金色主题
- [OUTPUT]: 可按比例绘制的应用图标
- [POS]: 供 package-macos.sh 生成各分辨率的 Finder 和 Dock 图标
+ [INPUT]: src/viewer/controls.rs 的 Icon::Logo 折页坐标、INK 底色和 GOLD 透明度合成的实色
+ [OUTPUT]: 与地图窗口左上角一致的三片金色折页
+ [POS]: macOS 应用包、Windows ICO 和 Linux PNG 共用的图标源
  [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="tile" x2="0" y2="1">
-      <stop stop-color="#2b404d"/><stop offset="1" stop-color="#0c1821"/>
-    </linearGradient>
-    <linearGradient id="land" x1=".1" y1="0" x2=".85" y2="1">
-      <stop stop-color="#ffe0a1"/><stop offset="1" stop-color="#ffad44"/>
-    </linearGradient>
-    <linearGradient id="fold" x2="1" y2=".3">
-      <stop stop-color="#c5702d"/><stop offset="1" stop-color="#ffb75e"/>
-    </linearGradient>
-  </defs>
-  <rect x="100" y="100" width="824" height="824" rx="188" fill="url(#tile)" stroke="#364c58" stroke-width="5"/>
-  <path fill="url(#land)" d="M228 350Q228 331 244 323L408 248V696L249 769Q228 779 228 754Z"/>
-  <path fill="url(#fold)" d="M428 248L596 328V776L428 696Z"/>
-  <path fill="url(#land)" d="M616 328L775 255Q796 245 796 266V674Q796 693 780 701L616 776Z"/>
-  <g fill="none" stroke="#182632" stroke-width="23" stroke-linecap="round">
-    <path stroke-dasharray="22 44" d="M309 621Q325 511 406 499C502 486 533 657 630 581Q662 554 691 478"/>
-    <circle cx="304" cy="626" r="23" fill="#ffbe64"/>
+  <rect x="100" y="100" width="824" height="824" rx="188" fill="#121920"/>
+  <g transform="translate(512 512) scale(28) translate(-11.5 -12)" fill="#ffc068">
+    <path d="M1 6 7 3v15l-6 3Z" fill="#cb9b58"/>
+    <path d="M8.5 3 14.5 6v15l-6-3Z"/>
+    <path d="M16 6 22 3v15l-6 3Z" fill="#dea95d"/>
   </g>
-  <path fill="#182632" fill-rule="evenodd" d="M700 504C686 487 631 433 631 393A69 69 0 1 1 769 393C769 433 714 487 700 504ZM700 362A30 30 0 1 0 700 422A30 30 0 1 0 700 362Z"/>
 </svg>
