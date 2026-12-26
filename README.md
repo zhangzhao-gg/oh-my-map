@@ -1,70 +1,128 @@
 # oh-my-map
 
-**让 Agent 修改《骑马与砍杀：战团》的战略大地图。你在桌面看效果，满意后再应用。**
+**用 AI 修改《骑马与砍杀：战团》的战略大地图。** 在桌面看地图、标位置、对比改动。Agent 负责动手，你决定是否写进 MOD。
 
-> 把江户西北的平原改成一片树林，河流和桥别动。先留一份草稿给我看。
+> 江户北边种一片林子，越过山脊的地方留白。别动桥和村子，检查从江户到横滨还能不能走陆路。
 
-打开含 `map.txt` 的 MOD 目录，搜索「江户」，单击想改的位置。点「复制 Agent 提示词」，发给能运行本机命令的助手，再告诉它你的要求。提示词会带上程序路径、MOD 目录和你标记的坐标。
+## 看地图，验收草稿
 
-## 在桌面验收
+1. 打开应用，选择包含 `map.txt` 的 MOD 目录。用顶部搜索找中文地名、原名、地点 ID 或坐标。按 ⌘K 或 Ctrl+K 聚焦搜索。
+2. 单击地图标记位置，点 **复制 Agent 提示词**，发给能在本机运行命令的助手，再说出需求。提示词包含本机程序路径、MOD 目录和所选位置。
+3. Agent 保存草稿后，窗口自动刷新。金色轮廓标出改动，青色线表示规划路线。按住空格看原图，松开回到草稿。拖动平移，滚轮缩放，双击回到全图。
+4. 打开 **风险** 查看通行和地点问题，点有定位标记的条目跳到对应位置。满意后进入 **草稿详情 → 应用草稿 → 确认应用**。存在阻断项时，先让 Agent 修正。
 
-- 拖动平移，滚轮缩放，双击回到全图。鼠标所在位置会显示地图坐标、地形和面编号。
-- 每个 Agent 用独立草稿名。窗口自动发现新草稿，选中的草稿保存后自动刷新。关闭窗口后草稿仍在。
-- 点草稿定位改动，按住空格看原图，松开看草稿。关掉「标出差异」可以看完整地形。
-- 点「应用草稿」并再次确认，才会备份并替换 `map.txt`。原图或草稿变了，旧的验收结果会失效。
+每个 MOD 只有一份当前草稿。关窗口后草稿仍在，下次打开同一个目录即可继续。命令行只能提交草稿，正式写入需要在桌面确认。
 
-## 运行预览版
+## 构建与运行
 
-用近期稳定版 Rust 构建。仓库不含游戏数据，首次试用建议选择 MOD 副本。
+安装支持 Rust 2024 和文件锁的稳定工具链。以下命令在项目根目录运行。
 
 ```sh
 cargo build --release --locked
-./target/release/oh-my-map --module "/path/to/MyMod"
+./target/release/oh-my-map --module "/path/to/MyMod" view
 ```
 
-macOS 可执行 `./package-macos.sh` 生成本机临时签名的 `target/preview.noindex/oh-my-map.app`，双击后选择 MOD。当前已在 Apple 芯片 Mac 上验证。Windows 和 Linux 尚未实机验证，Linux 中文界面需要 Noto CJK 或文泉驿微米黑字体。
+macOS 可运行 `./package-macos.sh` 生成本机签名的 `target/preview.noindex/<版本>/oh-my-map.app`。程序不含游戏或 MOD 数据。测试运行 `cargo test --locked`，只使用临时地图。
 
-## 给 Agent 的接口
+## Agent 接口
 
-在 MOD 目录运行，或把 `--module "MOD 目录"` 放在子命令前。查询和草稿操作输出 JSON。`prompt` 输出纯文本，`view` 打开原生窗口。CLI 没有直接写回地图的命令。
+下面假设可执行文件已加入 PATH。每条命令都可以显式传入 `--module`。也可以先进入 MOD 目录，再运行示例。查询默认读取原图，加 `--draft` 读取当前草稿。数据命令输出 JSON，失败时以非零状态退出并向标准错误输出错误信息。
 
 ```sh
 oh-my-map inspect
 oh-my-map find 江户
-oh-my-map near 116 -134.5 --radius 10
-oh-my-map draft edo --request @plan.json
-oh-my-map review edo
-oh-my-map near 116 -134.5 --radius 10 --draft edo
-oh-my-map view --draft edo
+oh-my-map near 115 -131 --radius 12 --limit 100
+oh-my-map route 江户 横滨 --land-only
+oh-my-map suggest 江户 --radius 15 --spacing 3 --count 5
 ```
 
-下面的 `plan.json` 示例取自《下克上：维新之岚》的坐标。先用 `find` 和 `near` 核对实际地点、范围与地形。
+| 我想知道 | 命令 |
+| --- | --- |
+| 版本、地形编号、地点类型、规则和草稿版本 | `inspect` |
+| 地形面积、桥面、航线和网格问题 | `analyze` |
+| 只走陆路、允许航线时各有哪些连通区域 | `connectivity` |
+| 地点名称、编号、朝向或图标 | `find 查询词`，加 `--all` 包含隐藏和非固定记录 |
+| 一处的高度、坡度、三角面、顶点和附近地点 | `near X Y`，用 `--offset` 和 `--limit` 分页 |
+| 两点能否通行、经过哪些桥、走多长的水路 | `route 起点 终点`，加 `--land-only` 限定陆路 |
+| 附近有哪些地势平缓、离其他地点足够远的位置 | `suggest 目标` |
+| 全图问题及草稿新增的风险 | `validate` 和 `validate --draft` |
+| 当前计划、改动数量、保护跳过记录、逐项前后值 | `review` 和 `diff` |
+| 桌面定位地点或查看一条路线 | `view --focus 江户` 或 `view --route 江户 京都 --land-only` |
+| 获取当前程序和 MOD 的操作提示词 | `prompt` |
+
+### 例子 · 在江户附近造林
+
+以下坐标和地名取自《下克上：维新之岚》。换用其他 MOD 时先查地点与地形。把以下请求保存为 `plan.json`。
 
 ```json
 {
+  "clearance": 1.4,
   "ops": [
-    { "op": "paint", "at": [116, -134.5], "radius": 12, "from": 3, "to": 11 }
+    {"op": "forest", "at": [115, -131], "radius": 13, "max_slope": 30, "density": 0.94}
+  ],
+  "routes": [
+    {"from": "江户", "to": "横滨", "land_only": true}
   ]
 }
 ```
 
-| 操作 | 作用 |
+```sh
+oh-my-map draft --request @plan.json --dry-run
+```
+
+试算不会改动任何文件。先看 `blocked`、`findings`、`skipped` 和 `files`。确认符合要求且没有现存草稿，再执行以下命令。
+
+```sh
+oh-my-map draft --request @plan.json
+oh-my-map review
+oh-my-map diff
+oh-my-map validate --draft
+oh-my-map view --draft
+```
+
+若已有草稿，从 `review` 获取完整的 `revision`。用 `draft --request @more.json --append REVISION` 追加操作和路线，用 `--replace REVISION` 提交完整替换方案。两者都支持先加 `--dry-run` 预演。追加时沿用原来的保护距离和 `allow_protected`。同名地点请用 `p_` 开头的唯一 ID。
+
+### 支持的修改
+
+| 操作 | 参数和含义 |
 | --- | --- |
-| `paint` | 按三角面中心筛选圆内的 `from` 地形，换成 `to`。示例只将平原改成森林。 |
-| `raise` | 用 `at`、`radius`、`delta` 抬高或降低顶点，位移从中心线性递减到边缘的零。 |
-| `face` | 用 `id` 和 `to` 改一个面的基础地形。 |
-| `height` | 用 `id` 和 `z` 设置一个顶点的绝对高度。 |
+| `forest` | 用 `at` 和 `radius` 或 `polygon` 划定区域。可选高度范围 `min_height`、`max_height`、最大坡度 `max_slope`、覆盖比例 `density` 和 `seed`。把适合的地形面转成对应森林类型。 |
+| `ridge`、`river` | 沿 `path` 建山脉或河道。`width` 为总宽，山脉用 `height` 指定抬升量，可加 `snow_above`。河道可用 `depth` 下切。用 `gaps` 里的 `at` 和 `radius` 留出缺口。 |
+| `raise`、`smooth`、`flatten` | 用 `at` 和 `radius` 选区，再分别用 `delta` 调高低、`strength` 平滑或 `z` 平整。 |
+| `paint`、`face`、`height` | 按 `at`、`radius`、`from`、`to` 换地形，或按 `id` 修改单个面的 `to` 或顶点的 `z`。 |
+| `move` | 用 `id` 指定已有的固定地点。`at` 为目标坐标，`yaw` 为绝对角度。移动桥梁图标后需另行核对桥面。 |
 
-XY 沿用地图坐标，Z 为高度，编号从零开始。`near` 返回命中面、附近地点及最多 100 个面的顶点与坐标。每份草稿按顺序执行 1 至 256 项操作。草稿名用 1 至 48 位英文字母、数字、短横线或下划线。
+XY 使用地图原坐标，面和顶点编号从 0 开始。每份计划支持 1 至 256 项操作、最多 16 条必通路线。先计算地点的新位置，再按顺序处理地形。地点原址和新址、水域、河流、桥面、航线默认受保护。`clearance` 可以扩大地点保护范围。仅在有明确需求时使用 `allow_protected: true`。未知基础类型、WSE2 材质变体和零面积面始终跳过。
 
-更新已有草稿时，先看 `review` 返回的完整操作和 `revision`，再用 `draft edo --request @plan.json --replace REVISION` 提交完整新方案。不同草稿独立保存，不自动合并。应用一份后，其他依赖旧地图的方案需要按新地图重新核对并提交。
+### MOD 规则和通行限制
 
-## 数据与边界
+默认根据 `scenes.txt` 和 `parties.txt` 判断是否使用下克上规则。战团原版的 7 号地形表示桥面，下克上把它用作航线。工具同时根据桥梁地点和相邻地形识别局部桥面。用 `inspect` 查看实际采用的规则。
 
-- 读取 `map.txt` 中的三角面和顶点，以地形色和明暗展示起伏。地点来自可选的 `parties.txt` 和 `languages/cns/parties.csv`，目前识别城镇、城堡、村庄、桥梁的常规 ID。
-- 只替换指定的高度和地形数字，保留其余文本、面标志和顶点顺序。未知类型和 WSE2 材质变体不会被涂刷覆盖。
-- 草稿与备份保存在 MOD 的 `.oh-my-map/`。需要恢复时，退出地图工具和游戏，从应用后显示的 `backup-*.txt` 路径取回旧图，先留存当前文件，再将备份复制为 `map.txt`。
-- 目前不移动城镇，不改 `module_parties.py`、`parties.txt` 或战斗场景。地形显示用于对照方案，最终材质、通行和 AI 寻路仍需进游戏验证。
+可在 MOD 根目录放置可选的 `oh-my-map.json`。例如，某一 MOD 使用 7 号航线，并有自定义港口地点。
+
+```json
+{
+  "profile": "native",
+  "sea": [7],
+  "bridges": [],
+  "blocked": [0, 1, 8],
+  "names": {"7": "航线"},
+  "kinds": {"p_port_1": "town"},
+  "protected": [4],
+  "bridge_radius": 1.25
+}
+```
+
+`profile` 支持 `auto`、`native`、`gekokujo`。`sea`、`bridges`、`blocked` 互斥。`protected` 只控制编辑保护。
+
+通行分析按共享边连接可通行三角面。它能找出新增的断路、地点重叠、越界和陡坡等问题。必须保留的通路请写入 `routes`，断开时会阻止应用。行军速度、动态脚本、实际寻路和最终美术效果仍需进游戏验证。
+
+## 文件与恢复
+
+- 草稿保存在 MOD 的 `.oh-my-map/draft.json`。旧版命名草稿留在原处。可以用 `draft --request @.oh-my-map/draft-旧名称.json --dry-run` 检查能否导入当前地图。
+- 地形只替换 `map.txt` 内对应的地形号和顶点高度，保留面标志和网格拓扑。暂不新增或删除地点。
+- 地点修改会更新 `parties.txt`。能唯一识别 `module_parties.py` 时同步改写静态坐标和角度，不执行 Python。存在多份源码、动态表达式或编译值冲突时停止地点修改。没有源码时会提示重新编译可能覆盖这次改动。
+- 确认应用前会重新核对版本，并在 `.oh-my-map/backup-*/` 下备份将要改写的原件和草稿。每个文件独立替换，出错时尝试回退。请勿同时在其他工具中保存。若需恢复，关闭游戏和地图工具，先留存当前文件，再按相对路径复制同一份备份中的原件。`draft.json` 是留档的计划。
 
 ## 设计参考
 

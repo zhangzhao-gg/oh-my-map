@@ -1,10 +1,12 @@
 # src/
 > L2 | 父级 [项目约定](../AGENTS.md)
-- main.rs 解析命令，输出 JSON 或启动只读审阅窗口。
-- world.rs 读取 map.txt、parties.txt、中文地名，管理坐标、地形和原文位置。
-- draft.rs 将 Agent 操作投影到地图副本，核对原件和草稿再备份写回。
-- viewer.rs 桌面地图、草稿切换、缩放和验收。
-- tests.rs 合成小地图，覆盖解析、并发与写入保护。
 
-2026-12-26 桌面和 CLI 复用同一套解析和计划逻辑。
+- main.rs 命令、JSON 输出与可复制的 Agent 提示词。
+- [world/](world/AGENTS.md) 原件、地图空间索引、MOD 配置与地点。
+- [analysis/](analysis/AGENTS.md) 共享边通行、路线与修改影响，依赖 world。
+- [draft/](draft/AGENTS.md) 单草稿预览和备份写入，依赖 world、analysis。
+- [viewer/](viewer/AGENTS.md) 地图、路线、原图对比与人工确认，调用 draft。
+- [tests/](tests/AGENTS.md) 临时 MOD 与回归验收。
+
+2026-12-26 0.2 将解析、通行检查、编辑和只读界面分层，单草稿只允许在窗口确认后应用。
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
