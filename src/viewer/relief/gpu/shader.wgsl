@@ -67,8 +67,8 @@ struct Surface {
 }
 @vertex fn ground(@builtin(vertex_index) i: u32, @location(0) point: vec4f,
                   @location(1) blended: vec4f, @location(2) face: vec4f) -> Surface {
-    var weights = vec3f(0.0);
-    weights[i % 3u] = 1.0;
+    // ---- FXC 不支持动态写入向量分量，按顶点序号直接生成重心坐标 ----
+    let weights = select(vec3f(0.0), vec3f(1.0), vec3u(i % 3u) == vec3u(0u, 1u, 2u));
     return Surface(camera(point.xyz), point, blended, face, weights);
 }
 fn least(v: vec3f) -> f32 { return min(min(v.x,v.y),v.z); }

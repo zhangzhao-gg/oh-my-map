@@ -449,7 +449,7 @@ fn an_agent_can_probe_and_render_a_candidate_without_replacing_the_current_draft
 fn guide_and_copied_prompt_share_working_mountain_and_river_requests() {
     let d = grid(10, 10, |_, _| 3);
     let manual: Vec<_> = include_str!("../../docs/guide.md")
-        .split("```json\n")
+        .split("```json")
         .skip(1)
         .filter_map(|part| part.split("```").next())
         .filter(|s| s.contains("\"remesh\""))
