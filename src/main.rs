@@ -1,5 +1,5 @@
 //! [INPUT]: 本地 MOD 目录和命令行参数
-//! [OUTPUT]: 启动页、地图验收窗口、模型清单、网格测量、候选出图与对比报告、窗口摘要与 Agent 提示词
+//! [OUTPUT]: 启动页、地图验收窗口、草稿容量、模型清单、网格测量、候选出图与对比报告、窗口摘要与 Agent 提示词
 //! [POS]: 应用入口，连接 world、analysis、draft 和 launcher
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 mod analysis;
@@ -42,7 +42,7 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Action {
-    /// 地图范围、地点类型、当前规则和草稿版本
+    /// 地图范围、地点类型、当前规则、草稿版本和可用容量
     Inspect,
     /// 列出地图实际使用的 BRF 模型、DDS、图标变换与估算树木
     Assets,
@@ -150,7 +150,8 @@ fn prompt(dir: Option<&Path>) -> String {
     }
     let guide = r#"先定位目标。提示词给出 module 时优先用 program --module MOD current，否则用 program current。若上面给了 OH_MY_MAP_HOME，每次调用都使用这个环境变量。只在 status=open 且目录匹配时采用窗口的 pin、camera、view 和 rendering。无窗口时只用明确指定的 MOD，多窗口或目标不明时请我核对。needs_review 为真先说明问题，严禁混用不同窗口的数据。
 
-下面每条命令都以 program --module MOD 开头，路径按本机终端规则引用。先 inspect 检查 version、types、rules 和 draft。每个 MOD 只有一份草稿，已有方案先 review，不要擅自覆盖。数据命令默认查原图，查当前草稿加 --draft。
+下面每条命令都以 program --module MOD 开头，路径按本机终端规则引用。先 inspect 检查 version、types、rules、draft 和 capacity。每个 MOD 只有一份草稿，已有方案先 review，不要擅自覆盖。数据命令默认查原图，查当前草稿加 --draft。
+追加前看 capacity 中 ops、remesh、routes、bytes 的 remaining。每次重建同时占 1 条操作和 1 个选区，追加按合并后的整份草稿计数。先用 --append REVISION --dry-run 核对余量，不能为腾出空间擅自删操作、删路线或应用草稿。若 current 显示的 app_version 缺失或与 inspect 不同，提醒我使用同版窗口验收。
 1. 定位。find 地名，near X Y --radius 10 核对标记、顶点和相邻面，按 next_offset 翻页。analyze 看地形、桥面与航线，route 起点 终点 --land-only 查陆路，suggest 地名 --spacing 3 找平缓位置。地点用精确名称、p_ 编号或 x,y 坐标。用 assets 查图标、BRF、DDS、位置与 warnings。树种来自地图资源，树木分布为估算。缺本体时可指定 --game 战团目录。
 render --window --out 新文件.png 使用当前机位，不含浮层，平面窗口输出俯视地形。--terrain-only 隐藏地点模型和树木。--backend auto 优先显卡，cpu 仅画地形。加 --pixels '[[200,180],[320,230]]' 从该 PNG 左上角为零的像素取回地表 XY、高度和地形，模型下取地面。不要直接把带边框的截图像素当地图坐标。
 2. 写完整的 JSON 请求。以下仅为示例，必须换成实测坐标和本 MOD 的地形号。
@@ -171,7 +172,7 @@ remesh 只重建完整陆地面，禁止 allow_protected。spacing 为目标点�
 }
 fn request_text(request: &str) -> Result<String> {
     if let Some(file) = request.strip_prefix('@') {
-        ensure!(fs::metadata(file)?.len() <= 1024 * 1024, "请求超过 1 MiB");
+        draft::check_size("请求", fs::metadata(file)?.len())?;
         return Ok(fs::read_to_string(file)?);
     }
     Ok(request.to_owned())
@@ -207,8 +208,15 @@ fn run(dir: &Path, action: Action, use_draft: bool) -> Result<Value> {
     match action {
         Action::Inspect => {
             let mut v = w.inspect();
-            let data = draft::read(dir)?;
-            v["draft"] = json!(data.map(|d| json!({"revision":draft::sha(&d)})));
+            v["app_version"] = json!(env!("CARGO_PKG_VERSION"));
+            if let Some(p) = plan {
+                v["draft"] = json!({"revision":p.revision});
+                v["capacity"] = json!(p.capacity);
+            } else {
+                let data = draft::read(dir)?;
+                v["capacity"] = json!(draft::stored_capacity(data.as_deref()));
+                v["draft"] = json!(data.map(|d| json!({"revision":draft::sha(&d)})));
+            }
             v["view"] = json!(if use_draft { "draft" } else { "original" });
             Ok(v)
         }

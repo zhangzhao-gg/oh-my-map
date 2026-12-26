@@ -77,7 +77,7 @@ pub enum Op {
         yaw: Option<f64>,
     },
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
     pub ops: Vec<Op>,
@@ -147,20 +147,29 @@ impl Brush {
     fn new(before: &World, after: &World, q: &Request) -> Self {
         let mut faces = vec![None; before.faces.len()];
         let mut vertices = vec![None; before.points.len()];
-        for w in [before, after] {
-            if !q.allow_protected {
+        // ---- 原址与新址共用同一套 XY，地点未移动时只计算一次距离 ----
+        let moved = before
+            .places
+            .iter()
+            .zip(&after.places)
+            .any(|(a, b)| a.at != b.at);
+        for (w, check_sites) in [(before, true), (after, moved)] {
+            if !q.allow_protected && check_sites {
                 for (i, p) in w.places.iter().enumerate() {
                     if let Some(id) = w.locate(p.at) {
                         faces[id] = Some(Guard::Site(i))
                     }
                     if q.clearance > 0. {
+                        let close = |at: XY| {
+                            (at[0] - p.at[0]).abs() <= q.clearance && dist(at, p.at) <= q.clearance
+                        };
                         for (id, &center) in w.grid.centers.iter().enumerate() {
-                            if dist(center, p.at) <= q.clearance {
+                            if close(center) {
                                 faces[id] = Some(Guard::Site(i))
                             }
                         }
                         for (id, &point) in w.points.iter().enumerate() {
-                            if dist(xy(point), p.at) <= q.clearance {
+                            if close(xy(point)) {
                                 vertices[id] = Some(Guard::Site(i))
                             }
                         }
@@ -254,12 +263,13 @@ fn move_sites(w: &mut World, ops: &[Op]) -> Result<()> {
 fn remesh_masks(base: &World, w: &World, brush: &Brush, r: f64) -> (Vec<bool>, Vec<bool>) {
     let mut protected: Vec<bool> = brush.faces.iter().map(Option::is_some).collect();
     let locked = brush.vertices.iter().map(Option::is_some).collect();
-    let sites: Vec<_> = base
+    let mut sites: Vec<_> = base
         .places
         .iter()
         .zip(&w.places)
         .flat_map(|(a, b)| std::iter::once(a.at).chain((a.at != b.at).then_some(b.at)))
         .collect();
+    sites.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
     for (i, f) in w.faces.iter().enumerate() {
         if protected[i] {
             continue;
@@ -272,14 +282,18 @@ fn remesh_masks(base: &World, w: &World, brush: &Brush, r: f64) -> (Vec<bool>, V
             .fold(0., f64::max)
             + r
             + 1e-8;
-        protected[i] = sites.iter().any(|&p| {
-            (p[0] - w.grid.centers[i][0]).abs() <= radius
-                && (p[1] - w.grid.centers[i][1]).abs() <= radius
-                && (crate::world::grid::contains(tri, p)
-                    || [(a, b), (b, c), (c, a)]
-                        .iter()
-                        .any(|&(u, v)| geo::point_distance(p, u, v) <= r))
-        });
+        let center = w.grid.centers[i];
+        let first = sites.partition_point(|p| p[0] - center[0] < -radius);
+        protected[i] = sites[first..]
+            .iter()
+            .take_while(|p| p[0] - center[0] <= radius)
+            .any(|&p| {
+                (p[1] - center[1]).abs() <= radius
+                    && (crate::world::grid::contains(tri, p)
+                        || [(a, b), (b, c), (c, a)]
+                            .iter()
+                            .any(|&(u, v)| geo::point_distance(p, u, v) <= r))
+            });
     }
     (protected, locked)
 }
@@ -295,10 +309,8 @@ pub fn survey(
         "地点保护距离不能为负数"
     );
     let q = Request {
-        ops: vec![],
-        routes: vec![],
-        allow_protected: false,
         clearance,
+        ..Request::default()
     };
     let mut old = w.clone();
     old.places.clone_from(&base.places);
@@ -327,11 +339,6 @@ fn remesh(
 }
 pub fn execute(base: &World, w: &mut World, q: &Request) -> Result<(Skipped, Vec<mesh::Report>)> {
     ensure!(
-        (1..=256).contains(&q.ops.len()),
-        "操作数量须在 1 至 256 之间"
-    );
-    ensure!(q.routes.len() <= 16, "最多检查 16 条指定路线");
-    ensure!(
         q.clearance.is_finite() && q.clearance >= 0.,
         "地点保护距离不能为负数"
     );
@@ -343,7 +350,6 @@ pub fn execute(base: &World, w: &mut World, q: &Request) -> Result<(Skipped, Vec
             continue;
         }
         if let Op::Remesh(spec) = op {
-            ensure!(meshes.len() < 8, "每份草稿至多 8 个重建选区");
             let report = remesh(base, w, q, spec, &mut brush)
                 .with_context(|| format!("操作 #{} · {}", i + 1, op.label(base)))?;
             meshes.push(report);

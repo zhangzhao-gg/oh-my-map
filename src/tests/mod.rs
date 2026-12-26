@@ -1,5 +1,5 @@
 //! [INPUT]: 临时目录、合成战略地图与单草稿接口
-//! [OUTPUT]: 共享合成三角网与解析、地点资源、命令行、版本保护和备份回归测试
+//! [OUTPUT]: 共享合成三角网与解析、地点资源、命令行、草稿容量、版本保护和备份回归测试
 //! [POS]: 仅在测试构建启用，不读取用户 MOD
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 mod editing;
@@ -188,6 +188,125 @@ fn one_draft_requires_a_revision_and_append_keeps_earlier_operations() {
     assert!(r.faces.is_empty());
     assert!(draft::apply(dir, &q).is_err());
     assert_eq!(fs::read_to_string(dir.join("map.txt")).unwrap(), MAP);
+}
+
+// ---- 一格一个独立选区，沿另一根对角线重布。重建同时占用操作与选区 ----
+fn batch(first: usize, patches: usize, ops: usize, routes: usize) -> Value {
+    let mut edits: Vec<_> = (first..first + patches)
+        .map(|n| {
+            let (x, y) = (1 + n % 8, 1 + n / 8);
+            json!({"op":"remesh","polygon":[[x,y],[x+1,y],[x+1,y+1],[x,y+1]],"spacing":4,
+            "lines":[{"kind":"edge","path":[[x,y+1,0],[x+1,y,0]]}]})
+        })
+        .collect();
+    edits.extend((patches..ops).map(|i| json!({"op":"height","id":0,"z":i % 2})));
+    let route = json!({"from":"0.2,0.3","to":"9.6,9.7","land_only":true});
+    json!({"ops":edits,"routes":vec![route;routes]})
+}
+
+#[test]
+fn append_at_old_limits_can_fill_every_new_limit_and_roundtrip() {
+    let t = grid(10, 10, |_, _| 3);
+    let dir = t.path();
+    let initial = crate::run(dir, Action::Inspect, false).unwrap();
+    assert!(initial["draft"].is_null());
+    assert_eq!(
+        initial["capacity"]["ops"],
+        json!({"used":0,"limit":16384,"remaining":16384})
+    );
+    let p = save(dir, batch(0, 8, 256, 16));
+    let current = crate::run(dir, Action::Inspect, false).unwrap();
+    assert_eq!(current["capacity"], p.summary()["capacity"]);
+    assert_eq!(current["capacity"]["ops"]["remaining"], 16128);
+    assert_eq!(current["capacity"]["remesh"]["remaining"], 56);
+    assert_eq!(current["capacity"]["routes"]["remaining"], 112);
+
+    let input = batch(8, 56, 16128, 112).to_string();
+    let append = |dry| draft::submit(dir, &input, Some(&p.revision), true, dry).unwrap();
+    let preview = append(true);
+    assert_eq!(draft::sha(&draft::read(dir).unwrap().unwrap()), p.revision);
+    let full = append(false);
+    assert_eq!(preview.revision, full.revision);
+    assert_eq!(full.request.ops.len(), 16384);
+    assert_eq!(full.meshes.len(), 64);
+    assert_eq!(full.risk.routes.len(), 128);
+    let read = crate::run(dir, Action::Inspect, true).unwrap();
+    assert_eq!(read["capacity"], full.summary()["capacity"]);
+    for key in ["ops", "remesh", "routes"] {
+        assert_eq!(read["capacity"][key]["remaining"], 0);
+    }
+    let data = draft::read(dir).unwrap().unwrap();
+    assert!(data.len() > 1024 * 1024);
+    assert_eq!(read["capacity"]["bytes"]["used"], data.len());
+    let err = draft::submit(
+        dir,
+        &batch(0, 0, 1, 0).to_string(),
+        Some(&full.revision),
+        true,
+        false,
+    )
+    .err()
+    .unwrap();
+    assert!(err.to_string().contains("16385"));
+    assert_eq!(draft::read(dir).unwrap().unwrap(), data);
+    let backup = draft::apply(dir, &full).unwrap();
+    assert_eq!(fs::read(backup.join("draft.json")).unwrap(), data);
+    assert_eq!(World::load(dir).unwrap().faces, full.world.faces);
+}
+
+#[test]
+fn excess_patches_or_routes_fail_before_rebuilding_and_preserve_saved_bytes() {
+    let t = grid(10, 10, |_, _| 3);
+    let dir = t.path();
+    let p = save(dir, batch(0, 8, 256, 16));
+    let original = draft::read(dir).unwrap().unwrap();
+    for (extra, reason) in [(batch(0, 57, 57, 0), "65"), (batch(0, 0, 0, 113), "129")] {
+        for dry in [true, false] {
+            let err = draft::submit(dir, &extra.to_string(), Some(&p.revision), true, dry)
+                .err()
+                .unwrap();
+            assert!(err.to_string().contains(reason), "{err}");
+            assert_eq!(draft::read(dir).unwrap().unwrap(), original);
+        }
+    }
+    let more = batch(0, 0, 1, 0).to_string();
+    fs::write(dir.join("oh-my-map.json"), "{}").unwrap();
+    assert!(draft::submit(dir, &more, Some(&p.revision), true, false).is_err());
+    assert_eq!(draft::read(dir).unwrap().unwrap(), original);
+}
+
+#[test]
+fn request_files_and_stored_drafts_share_the_byte_limit() {
+    let t = fixture();
+    let dir = t.path();
+    let p = save(dir, edit());
+    let path = dir.join(".oh-my-map/draft.json");
+    let reference = format!("@{}", path.display());
+    let limit = p.summary()["capacity"]["bytes"]["limit"].as_u64().unwrap();
+    assert_eq!(limit, 8 * 1024 * 1024);
+    let mut raw = fs::read(&path).unwrap();
+    raw.resize(limit as usize, b' ');
+    fs::write(&path, &raw).unwrap();
+    let request = crate::request_text(&reference).unwrap();
+    assert_eq!(
+        dry(dir, serde_json::from_str(&request).unwrap()).revision,
+        p.revision
+    );
+    assert_eq!(
+        crate::run(dir, Action::Review, false).unwrap()["capacity"]["bytes"]["remaining"],
+        0
+    );
+    raw.push(b' ');
+    fs::write(&path, &raw).unwrap();
+    assert!(crate::request_text(&reference).is_err());
+    assert!(draft::read(dir).is_err());
+    assert!(
+        draft::preview(
+            &World::load(dir).unwrap(),
+            std::str::from_utf8(&raw).unwrap()
+        )
+        .is_err()
+    );
 }
 #[test]
 fn stale_inputs_invalidate_the_version_even_if_only_metadata_changed() {

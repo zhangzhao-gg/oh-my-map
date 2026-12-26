@@ -1,7 +1,8 @@
 //! [INPUT]: 原图、Agent 的 JSON 操作、山脊和河道特征线以及验收时看到的版本
-//! [OUTPUT]: 只读候选预演、当前草稿的计划、网格报告、具体差异和备份路径
+//! [OUTPUT]: 只读候选预演、当前草稿的计划与容量、网格报告、具体差异和备份路径
 //! [POS]: CLI 和桌面共用的预演入口，只有桌面确认后才调用 apply
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+mod capacity;
 mod channel;
 mod edit;
 mod geometry;
@@ -12,6 +13,8 @@ use crate::{
     world::{World, XY, xy},
 };
 use anyhow::{Context, Result, ensure};
+use capacity::Capacity;
+pub(crate) use capacity::check_size;
 pub use edit::survey;
 use edit::{Request, Skipped};
 use serde::{Deserialize, Serialize};
@@ -29,6 +32,7 @@ struct Record {
 pub struct Plan {
     pub world: World,
     pub revision: String,
+    pub capacity: Capacity,
     pub request: Request,
     pub skipped: Skipped,
     pub meshes: Vec<mesh::Report>,
@@ -66,7 +70,7 @@ impl Plan {
             .collect();
         json!({"revision":self.revision,"base":self.world.fingerprint(),"bounds":self.bounds,"center":self.center(),
             "faces":self.faces.len(),"vertices":self.vertices.len(),"places":locations,"files":self.files,
-            "request":self.request,"skipped":self.skipped,"blocked":self.risk.blocked(),"findings":self.risk.findings,
+            "capacity":self.capacity,"request":self.request,"skipped":self.skipped,"blocked":self.risk.blocked(),"findings":self.risk.findings,
             "routes":constraints,"meshes":self.meshes})
     }
     pub fn diff(&self, base: &World) -> Value {
@@ -98,13 +102,27 @@ fn bounds(points: impl Iterator<Item = XY>) -> [XY; 2] {
     }
     b
 }
-pub fn review(base: &World, data: &[u8]) -> Result<Plan> {
+// ---- 只数草稿，不重放地图。损坏的草稿仍保留版本号，不误报为空草稿。 ----
+pub fn stored_capacity(data: Option<&[u8]>) -> Option<Capacity> {
+    let Some(data) = data else {
+        return Some(Capacity::measure(&Request::default(), 0));
+    };
+    let record: Record = serde_json::from_slice(data).ok()?;
+    Some(Capacity::measure(&record.request, data.len()))
+}
+fn decode(base: &World, data: &[u8]) -> Result<(Request, Capacity)> {
+    check_size("草稿", data.len() as u64)?;
     let record: Record = serde_json::from_slice(data).context("无法读取当前草稿")?;
     ensure!(
         record.base == base.fingerprint(),
         "原图、地点或规则已经变化，请核对后重做草稿"
     );
-    let request = record.request;
+    let capacity = Capacity::measure(&record.request, data.len());
+    capacity.check()?;
+    Ok((record.request, capacity))
+}
+pub fn review(base: &World, data: &[u8]) -> Result<Plan> {
+    let (request, capacity) = decode(base, data)?;
     let mut world = base.clone();
     let (skipped, meshes) = edit::execute(base, &mut world, &request)?;
     let faces = changes(world.faces.len(), |i| {
@@ -158,6 +176,7 @@ pub fn review(base: &World, data: &[u8]) -> Result<Plan> {
     Ok(Plan {
         world,
         revision: sha(data),
+        capacity,
         request,
         skipped,
         meshes,
@@ -173,7 +192,7 @@ pub fn current(dir: &Path, w: &World) -> Result<Plan> {
     review(w, &read(dir)?.context("当前没有草稿")?)
 }
 fn parse(input: &str, base: &World) -> Result<Request> {
-    ensure!(input.len() <= storage::LIMIT, "请求超过 1 MiB");
+    check_size("请求", input.len() as u64)?;
     let value: Value = serde_json::from_str(input)?;
     if value.get("base").is_none() {
         return Ok(serde_json::from_value(value)?);
@@ -187,12 +206,10 @@ fn parse(input: &str, base: &World) -> Result<Request> {
     Ok(record.request)
 }
 fn encode(base: &World, request: Request) -> Result<Vec<u8>> {
-    let data = serde_json::to_vec_pretty(&Record {
+    Ok(serde_json::to_vec_pretty(&Record {
         base: base.fingerprint(),
         request,
-    })?;
-    ensure!(data.len() <= storage::LIMIT, "草稿超过 1 MiB");
-    Ok(data)
+    })?)
 }
 pub fn preview(base: &World, input: &str) -> Result<Plan> {
     review(base, &encode(base, parse(input, base)?)?)
@@ -215,7 +232,8 @@ pub fn submit(
         );
     }
     if append {
-        let mut existing = review(&base, old.as_deref().context("没有可追加的草稿")?)?.request;
+        // ---- 先核对原稿版本和保护参数，合并后从原图完整预演一次 ----
+        let (mut existing, _) = decode(&base, old.as_deref().context("没有可追加的草稿")?)?;
         ensure!(
             request.allow_protected == existing.allow_protected,
             "追加需显式沿用原方案的 allow_protected，不能改变保护规则"

@@ -12,7 +12,6 @@ use std::{
 use tempfile::NamedTempFile;
 
 const DRAFT: &str = "draft.json";
-pub const LIMIT: usize = 1024 * 1024;
 
 fn root(dir: &Path) -> Result<PathBuf> {
     let p = dir.join(".oh-my-map");
@@ -26,10 +25,8 @@ fn pending(dir: &Path) -> Result<Option<PathBuf>> {
         return Ok(None);
     }
     let meta = p.metadata()?;
-    ensure!(
-        meta.is_file() && meta.len() <= LIMIT as u64,
-        "草稿异常或超过 1 MiB"
-    );
+    ensure!(meta.is_file(), "草稿路径应为普通文件");
+    super::check_size("草稿", meta.len())?;
     Ok(Some(p))
 }
 pub fn has_draft(dir: &Path) -> Result<bool> {

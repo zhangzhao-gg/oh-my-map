@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="#从源码运行"><img src="docs/badges/preview.svg" alt="源码预览版 v0.3.0"></a>
+  <a href="#从源码运行"><img src="docs/badges/preview.svg" alt="源码预览版 v0.3.1"></a>
   <a href="docs/guide.md#看地图验收草稿"><img src="docs/badges/view.svg" alt="2D 与 3D 地图"></a>
   <a href="docs/guide.md#agent-接口"><img src="docs/badges/agent.svg" alt="Agent · CLI · JSON"></a>
   <a href="docs/guide.md#构建与运行"><img src="docs/badges/stack.svg" alt="Rust · egui · wgpu"></a>

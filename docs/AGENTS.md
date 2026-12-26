@@ -2,7 +2,7 @@
 > L2 | 父级 [项目约定](../AGENTS.md)
 
 - [README.en.md](README.en.md) 英文首页，和[中文首页](../README.md)共享案例、版本和图片。
-- [guide.md](guide.md) 桌面验收、Agent 命令、可试算的 JSON 示例、通行规则与备份恢复。
+- [guide.md](guide.md) 桌面验收、Agent 命令、草稿容量与版本核对、可试算的 JSON 示例、通行规则与备份恢复。
 - [badges/](badges/AGENTS.md) 离线可读的版本、视图、接口和技术栈标签。
 - [images/](images/AGENTS.md) 桌面截图及同一份草稿的原图与改造后对照。
 

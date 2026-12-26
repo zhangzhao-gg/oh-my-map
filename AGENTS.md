@@ -14,6 +14,7 @@ README.md            中文首页、山地改造实测、草稿验收和源码�
 ```
 
 开发用 cargo fmt、cargo test --locked、cargo clippy --locked --all-targets -- -D warnings。写回只在临时副本验收。地图原始地形号与 MOD 用途分开，通行按共享边估算。
+2026-12-26 0.3.1 扩大单草稿容量，统一由 src/draft/capacity.rs 检查。Agent 用 inspect 查余量，追加时合并操作后只预演一次。
 2026-12-26 中英文首页共用改造前后图。命令、JSON 示例和恢复步骤见 [使用手册](docs/guide.md)，示例与应用内提示词一起试算。
 2026-12-26 河心线、双岸和断面参与局部重布。proof 输出独立候选的三组同机位对比图、离线页面和通行报告，不替换草稿。
 2026-12-26 桌面和离屏渲染共用 wgpu 管线。仅链接固定版本的 Studio 资源库，战团本体、BRF 和 DDS 始终只读。无 GPU 时保留软件地形出图。

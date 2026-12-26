@@ -1,5 +1,5 @@
 //! [INPUT]: 草稿差异、网格重建统计、检查结果、当前地点、图层和模型读取状态
-//! [OUTPUT]: 按需展开的验收详情、本体关联、定位操作、启动页导航和二次确认
+//! [OUTPUT]: 按需展开的验收详情、可滚动的操作记录、本体关联、定位操作、启动页导航和二次确认
 //! [POS]: 只在确认弹窗中把用户看到的草稿版本交给写入层
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::relief::{ink, pigment};
@@ -355,15 +355,21 @@ impl App {
             plan.vertices.len(),
             plan.sites.len()
         ));
-        for mesh in &plan.meshes {
-            ui.label(hint(format!(
-                "选区 {} → {} 个三角面  ·  保留 {} 条边界边",
-                mesh.faces_before, mesh.faces_after, mesh.boundary_edges
-            )));
-            ui.label(hint(format!(
-                "新增 {} 个顶点  ·  高度 {:.2}–{:.2}",
-                mesh.added_vertices, mesh.heights[0], mesh.heights[1]
-            )));
+        if !plan.meshes.is_empty() {
+            eg::CollapsingHeader::new(format!("重建选区 · {} 个", plan.meshes.len()))
+                .default_open(plan.meshes.len() <= 2)
+                .show(ui, |ui| {
+                    for mesh in &plan.meshes {
+                        ui.label(hint(format!(
+                            "选区 {} → {} 个三角面  ·  保留 {} 条边界边",
+                            mesh.faces_before, mesh.faces_after, mesh.boundary_edges
+                        )));
+                        ui.label(hint(format!(
+                            "新增 {} 个顶点  ·  高度 {:.2}–{:.2}",
+                            mesh.added_vertices, mesh.heights[0], mesh.heights[1]
+                        )));
+                    }
+                });
         }
         let mut pin = None;
         let mut frame = false;
@@ -379,14 +385,27 @@ impl App {
         });
         ui.label(hint("按住空格看原图，松开回到草稿。"));
         ui.separator();
-        for (i, op) in plan.request.ops.iter().enumerate() {
-            let suffix = if plan.skipped.unchanged_ops.contains(&(i + 1)) {
-                " · 无变化"
-            } else {
-                ""
-            };
-            ui.label(format!("{:02}    {}{suffix}", i + 1, op.label(&self.base)));
-        }
+        let ops = &plan.request.ops;
+        ui.label(hint(format!("操作记录 · {} 条", ops.len())));
+        eg::ScrollArea::vertical()
+            .id_salt("draft-ops")
+            .max_height(214.)
+            .show_rows(
+                ui,
+                ui.text_style_height(&eg::TextStyle::Body),
+                ops.len(),
+                |ui, rows| {
+                    for i in rows {
+                        let suffix = if plan.skipped.unchanged_ops.binary_search(&(i + 1)).is_ok() {
+                            " · 无变化"
+                        } else {
+                            ""
+                        };
+                        let label = format!("{:02}    {}{suffix}", i + 1, ops[i].label(&self.base));
+                        ui.add(eg::Label::new(label).truncate());
+                    }
+                },
+            );
         for &i in &plan.sites {
             let old = &self.base.places[i];
             let new = &plan.world.places[i];

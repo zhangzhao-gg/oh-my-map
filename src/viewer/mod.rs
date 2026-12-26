@@ -359,7 +359,7 @@ impl App {
         )
     }
     pub fn current(&self) -> serde_json::Value {
-        serde_json::json!({"module":self.dir,"base":self.fingerprint,"view":if self.showing_base(){"original"}else{"draft"},
+        serde_json::json!({"app_version":env!("CARGO_PKG_VERSION"),"module":self.dir,"base":self.fingerprint,"view":if self.showing_base(){"original"}else{"draft"},
             "draft_revision":self.plan().map(|p|&p.revision),"needs_review":self.problem.is_some(),"pin":self.marked(),"camera":self.orbit.camera(&self.camera,self.layers.mesh),
             "rendering": self.orbit.info(self.showing_base())})
     }
