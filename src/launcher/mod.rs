@@ -1,4 +1,4 @@
-//! [INPUT]: 窗口图形设备、可选的命令行地图与立体视图、文件选择、拖放与地图视口的导航请求
+//! [INPUT]: 窗口图形设备、macOS 应用包图标、可选的命令行地图与立体视图、文件选择、拖放与地图视口的导航请求
 //! [OUTPUT]: 单个原生窗口中的启动页、最近打开、本体路径、异步载入与直接验收
 //! [POS]: 桌面入口，管理地图会话与本机记录，地图写入仍需用户在 viewer 确认
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -279,18 +279,25 @@ pub fn open(initial: Option<Target>) -> Result<()> {
     }
     window(initial, eframe::Renderer::Glow).map_err(|e| anyhow::anyhow!("{e}"))
 }
-fn window(initial: Option<Target>, renderer: eframe::Renderer) -> eframe::Result {
-    let options = eframe::NativeOptions {
+fn window_options(renderer: eframe::Renderer) -> eframe::NativeOptions {
+    let viewport = eg::ViewportBuilder::default()
+        .with_inner_size([1320., 820.])
+        .with_min_inner_size([820., 540.])
+        .with_drag_and_drop(true);
+    // ---- 显式传空图标，让 macOS 保留应用包图标。省略时 eframe 会用白色 e 覆盖它。----
+    #[cfg(target_os = "macos")]
+    let viewport = viewport.with_icon(eg::IconData::default());
+
+    eframe::NativeOptions {
         renderer,
-        viewport: eg::ViewportBuilder::default()
-            .with_inner_size([1320., 820.])
-            .with_min_inner_size([820., 540.])
-            .with_drag_and_drop(true),
+        viewport,
         ..Default::default()
-    };
+    }
+}
+fn window(initial: Option<Target>, renderer: eframe::Renderer) -> eframe::Result {
     eframe::run_native(
         "oh-my-map",
-        options,
+        window_options(renderer),
         Box::new(move |cc| {
             Ok(Box::new(Desktop::new(
                 &cc.egui_ctx,

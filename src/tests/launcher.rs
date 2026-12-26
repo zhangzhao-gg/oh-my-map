@@ -1,11 +1,20 @@
 //! [INPUT]: 隔离的用户数据目录、合成地图、egui 输入和命令行提示词
-//! [OUTPUT]: 启动页、最近路径、后台切换和活动窗口信息的回归验证
+//! [OUTPUT]: macOS 窗口图标、启动页、最近路径、后台切换和活动窗口信息的回归验证
 //! [POS]: launcher 私有测试，不访问真实 MOD、系统剪贴板或用户历史
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::*;
 use serde_json::json;
 use std::{fs, time::Duration};
 use tempfile::{TempDir, tempdir};
+
+#[cfg(target_os = "macos")]
+#[test]
+fn both_renderers_keep_the_macos_bundle_icon() {
+    for renderer in [eframe::Renderer::Wgpu, eframe::Renderer::Glow] {
+        let viewport = window_options(renderer).viewport;
+        assert_eq!(viewport.icon.as_deref(), Some(&eg::IconData::default()));
+    }
+}
 
 const MAP: &str = "4\n0 0 0\n300 0 0\n300 1 0\n0 1 0\n2\n3 0 3 0 1 2\n3 0 3 0 2 3\n";
 fn fixture() -> (TempDir, PathBuf, Local) {
