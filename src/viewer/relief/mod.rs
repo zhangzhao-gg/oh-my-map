@@ -1,7 +1,10 @@
 //! [INPUT]: 原始三角面、地形角色、顶点高度和目标采样区域
 //! [OUTPUT]: 带有起伏、植被和近岸水色的地图底图
-//! [POS]: viewer 的纯 CPU 绘制层，展示插值不参与地点或通行计算
+//! [POS]: viewer 的顶视图与立体视图共享光栅化，展示插值不参与地点或通行计算
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+pub(crate) mod export;
+pub(super) mod orbit;
+mod render;
 use super::eg::{Color32 as C, ColorImage};
 use crate::world::{Role, World, XY};
 

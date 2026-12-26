@@ -1,6 +1,6 @@
 //! [INPUT]: 地图、草稿、路线、图层开关、鼠标和屏幕坐标
 //! [OUTPUT]: 可平移缩放的地图、避让标注、位置标记和差异轮廓
-//! [POS]: 桌面视口与验收叠层，所有坐标均按原图 XY 计算
+//! [POS]: 桌面视口与验收叠层，共用世界坐标，立体模式按深度筛选标记
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::{
     controls::{AQUA, GOLD, INK, RED, TEXT, strong},
@@ -99,6 +99,20 @@ impl Camera {
             .clamp(self.home_scale() * 0.42, self.home_scale() * 7.5);
         self.destination = Some((midpoint(b), scale));
     }
+    pub fn detail(&mut self, b: [XY; 2], tilted: bool) {
+        let [[x, y], [u, v]] = b;
+        let (dx, dy) = ((u - x).max(0.01), (v - y).max(0.01));
+        let fit = if tilted {
+            let span = (dx + dy * 0.28).max(dy * 0.83) * 1.13;
+            self.screen.width() as f64 / span
+        } else {
+            self.fit(b)
+        };
+        self.destination = Some((
+            midpoint(b),
+            fit.clamp(self.home_scale() * 0.42, self.home_scale() * 85.),
+        ));
+    }
     pub fn focus(&mut self, at: XY, side: bool) {
         let scale = self.scale.max(self.home_scale() * 5.);
         let offset = if side { 170. / scale } else { 0. };
@@ -109,6 +123,9 @@ impl Camera {
             self.center = center;
             self.scale = scale
         }
+    }
+    pub fn moving(&self) -> bool {
+        self.destination.is_some()
     }
     pub fn step(&mut self, ctx: &eg::Context) {
         let Some((center, scale)) = self.destination else {
@@ -434,23 +451,42 @@ fn rank(kind: Kind) -> u8 {
 fn visible(site: &Place, zoom: f64) -> bool {
     zoom >= [0., 1.4, 1.75, 3., 3.4, 3.4][rank(site.kind) as usize]
 }
-pub fn pick(w: &World, c: &Camera, at: Pos2, places: bool) -> Pin {
+pub struct Overlay<'a> {
+    pub camera: &'a Camera,
+    pub terrain: Option<&'a super::relief::orbit::Frame>,
+}
+impl Overlay<'_> {
+    fn pos(&self, w: &World, p: XY) -> Option<Pos2> {
+        match self.terrain {
+            Some(f) => f.pos(self.camera.screen, w, p),
+            None => Some(self.camera.pos(p)),
+        }
+    }
+    pub fn at(&self, p: Pos2) -> Option<XY> {
+        match self.terrain {
+            Some(f) => f.pick(self.camera.screen, p),
+            None => Some(self.camera.at(p)),
+        }
+    }
+}
+pub fn pick(w: &World, view: &Overlay<'_>, at: Pos2, places: bool) -> Option<Pin> {
+    let c = view.camera;
     let site = places
         .then(|| {
             w.places
                 .iter()
                 .enumerate()
                 .filter(|(_, p)| visible(p, c.factor()))
-                .map(|(i, p)| (i, c.pos(p.at).distance(at)))
+                .filter_map(|(i, p)| Some((i, view.pos(w, p.at)?.distance(at))))
                 .filter(|(_, d)| *d <= 12.)
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(i, _)| i)
         })
         .flatten();
-    Pin {
-        point: c.at(at),
+    Some(Pin {
+        point: view.at(at)?,
         site,
-    }
+    })
 }
 fn marker(p: &Painter, at: Pos2, t: Kind, emphasis: bool) {
     let (r, color) = match t {
@@ -477,13 +513,14 @@ fn marker(p: &Painter, at: Pos2, t: Kind, emphasis: bool) {
 }
 pub fn places(
     w: &World,
-    c: &Camera,
+    view: &Overlay<'_>,
     p: &Painter,
     pin: Option<Pin>,
     active: Option<usize>,
     enabled: bool,
     route: Option<&Route>,
 ) {
+    let c = view.camera;
     let end = |p: &Place| route.is_some_and(|r| r.start == p.at || r.end == p.at);
     let target = pin.and_then(|m| m.site);
     let zoom = c.factor();
@@ -493,7 +530,9 @@ pub fn places(
         .enumerate()
         .filter(|(i, s)| {
             (enabled && (visible(s, zoom) || end(s)) || Some(*i) == target)
-                && c.screen.expand(8.).contains(c.pos(s.at))
+                && view
+                    .pos(w, s.at)
+                    .is_some_and(|q| c.screen.expand(8.).contains(q))
         })
         .collect();
     items.sort_by_key(|&(i, s)| (Some(i) != target, !end(s), Some(i) != active, rank(s.kind)));
@@ -512,7 +551,7 @@ pub fn places(
     ));
     let mut labels = vec![];
     for (i, s) in items {
-        let q = c.pos(s.at);
+        let Some(q) = view.pos(w, s.at) else { continue };
         let selected = Some(i) == target || Some(i) == active;
         let major = s.kind == Kind::Town || end(s);
         let dot = Rect::from_center_size(q, vec2(13., 13.));
@@ -568,8 +607,8 @@ pub fn places(
     }
     if let Some(m) = pin
         && m.site.is_none()
+        && let Some(q) = view.pos(w, m.point)
     {
-        let q = c.pos(m.point);
         p.circle_stroke(q, 11., Stroke::new(2., GOLD));
         p.circle_filled(q, 3., GOLD);
     }

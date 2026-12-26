@@ -1,6 +1,6 @@
 //! [INPUT]: 有固定 XY 的顶点和三角面
 //! [OUTPUT]: 点选、插值高度、坡度、共享边邻接和无效面统计
-//! [POS]: world 的只读平面索引，原图和草稿共享
+//! [POS]: world 的只读平面索引，仅在顶点 XY 和三角面连接不变时共享
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::{Face, Point, World, XY, dist, xy};
 use std::collections::HashMap;

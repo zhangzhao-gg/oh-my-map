@@ -1,5 +1,5 @@
 //! [INPUT]: MOD 原图、当前草稿、可选路线和焦点
-//! [OUTPUT]: 原生全窗口地图、同机位对比、自动刷新与人工确认
+//! [OUTPUT]: 原生全窗口地图、立体地形、同机位对比、自动刷新与人工确认
 //! [POS]: 由 launcher 挂载，提供当前标记和导航请求，不提供直接编辑工具
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 mod atlas;
@@ -7,6 +7,7 @@ mod canvas;
 pub(crate) mod controls;
 mod panels;
 mod relief;
+pub(crate) use relief::export::Render;
 #[cfg(test)]
 #[path = "../tests/desktop.rs"]
 mod tests;
@@ -54,6 +55,7 @@ pub(crate) struct App {
     pub dir: PathBuf,
     navigation: Option<Navigation>,
     base: World,
+    fingerprint: String,
     original: Atlas,
     baseline: Report,
     preview: Option<Preview>,
@@ -61,6 +63,7 @@ pub(crate) struct App {
     revision: Option<String>,
     checked: Instant,
     camera: Camera,
+    orbit: relief::orbit::Orbit,
     layers: Layers,
     hover: Option<XY>,
     pin: Option<Pin>,
@@ -97,11 +100,13 @@ impl App {
         let mut app = Self {
             navigation: None,
             camera: Camera::new(&w, screen(ctx)),
+            orbit: Default::default(),
             original: Atlas::new(ctx, &w),
             baseline: risk::validate(&w),
             preview: None,
             stamp: World::disk_stamp(&dir),
             dir,
+            fingerprint: w.fingerprint(),
             base: w,
             revision: None,
             checked: Instant::now(),
@@ -156,6 +161,7 @@ impl App {
     fn failed(&mut self, e: anyhow::Error) {
         self.confirm = false;
         self.preview = None;
+        self.orbit.invalidate();
         self.routes.clear();
         self.problem = Some(format!("{e:#}"));
     }
@@ -209,10 +215,12 @@ impl App {
             return Ok(());
         }
         self.confirm = false;
+        self.orbit.invalidate();
         if map_changed {
             let w = World::load(&self.dir)?;
             self.original = Atlas::new(ctx, &w);
             self.baseline = risk::validate(&w);
+            self.fingerprint = w.fingerprint();
             self.base = w;
             self.pin = None;
             self.stamp = stamp;
@@ -237,6 +245,9 @@ impl App {
         self.problem = None;
         self.revision = revision;
         self.compute_routes()?;
+        if new_draft && self.query.is_none() && self.plan().is_some_and(|p| !p.meshes.is_empty()) {
+            self.layers.route = false;
+        }
         if !force {
             if new_draft && self.preview.is_some() {
                 self.frame_changes()
@@ -287,7 +298,12 @@ impl App {
     fn frame_changes(&mut self) {
         if let Some(p) = self.plan() {
             let bounds = p.bounds;
-            self.camera.frame(bounds);
+            if p.meshes.is_empty() {
+                self.camera.frame(bounds);
+            } else {
+                self.orbit.reset(self.base.height(p.center()).unwrap_or(0.));
+                self.camera.detail(bounds, self.orbit.active);
+            }
             self.before = false;
             self.pin = None;
             self.pane = None;
@@ -301,6 +317,19 @@ impl App {
         self.search.clear();
         if !side {
             self.pane = None
+        }
+    }
+    pub fn toggle_terrain(&mut self) {
+        self.orbit.active = !self.orbit.active;
+        self.camera.jump();
+        self.orbit
+            .reset(self.base.height(self.camera.center).unwrap_or(0.));
+    }
+    pub fn open_terrain(&mut self) {
+        self.toggle_terrain();
+        if self.pin.is_none() && self.query.is_none() {
+            self.frame_changes();
+            self.camera.jump();
         }
     }
     pub fn can_switch(&self) -> bool {
@@ -317,8 +346,8 @@ impl App {
         )
     }
     pub fn current(&self) -> serde_json::Value {
-        serde_json::json!({"module":self.dir,"view":if self.showing_base(){"original"}else{"draft"},
-            "draft_revision":self.plan().map(|p|&p.revision),"needs_review":self.problem.is_some(),"pin":self.marked()})
+        serde_json::json!({"module":self.dir,"base":self.fingerprint,"view":if self.showing_base(){"original"}else{"draft"},
+            "draft_revision":self.plan().map(|p|&p.revision),"needs_review":self.problem.is_some(),"pin":self.marked(),"camera":self.orbit.camera(&self.camera,self.layers.mesh)})
     }
     fn copy(&mut self, ctx: &Context) {
         let mut text = crate::prompt(Some(&self.dir));
@@ -355,6 +384,10 @@ impl App {
                 self.pin = None
             }
         }
+        if !self.searching && !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::Num3))
+        {
+            self.toggle_terrain();
+        }
         self.holding = !ctx.wants_keyboard_input() && ctx.input(|i| i.key_down(Key::Space));
     }
     fn draw(&mut self, ui: &mut eg::Ui) {
@@ -368,58 +401,93 @@ impl App {
         let response = response.on_hover_cursor(cursor);
         self.camera.screen = r;
         if !self.confirm {
-            self.camera.input(&response);
+            if self.orbit.active {
+                self.orbit.input(&response, &mut self.camera);
+            } else {
+                self.camera.input(&response);
+            }
             self.camera.step(ui.ctx());
         }
         let c = &self.camera;
         let paint = ui.painter_at(r);
         let base = self.showing_base();
         // ---- 原图和草稿采用同样的精度，空格切换无需临时重建视口 ----
-        let detail = self.original.prepare(c, ui.ctx());
-        let alternate = self.preview.as_mut().and_then(|p| p.atlas.as_mut());
-        if let Some(alt) = alternate {
-            alt.prepare(c, ui.ctx());
-            if base {
-                self.original.paint(c, &paint, detail)
+        if self.orbit.active {
+            let w = if base {
+                &self.base
             } else {
-                alt.paint(c, &paint, detail)
-            }
+                &self.preview.as_ref().unwrap().plan.world
+            };
+            self.orbit.paint(w, c, self.layers.mesh, base, &paint);
         } else {
-            self.original.paint(c, &paint, detail)
+            let detail = self.original.prepare(c, ui.ctx());
+            let alternate = self.preview.as_mut().and_then(|p| p.atlas.as_mut());
+            if let Some(alt) = alternate {
+                alt.prepare(c, ui.ctx());
+                if base {
+                    self.original.paint(c, &paint, detail)
+                } else {
+                    alt.paint(c, &paint, detail)
+                }
+            } else {
+                self.original.paint(c, &paint, detail)
+            }
+            canvas::guides(c, &paint);
         }
-        canvas::guides(c, &paint);
-        self.hover = response.hover_pos().map(|q| c.at(q));
+        let view = canvas::Overlay {
+            camera: c,
+            terrain: self.orbit.current(base),
+        };
+        self.hover = response.hover_pos().and_then(|q| view.at(q));
         let w = self.world();
         let pointer = response
             .hover_pos()
-            .map(|q| canvas::pick(w, c, q, self.layers.places));
-        if self.layers.mesh {
-            canvas::mesh(w, c, &paint)
-        }
-        if self.layers.lanes {
-            canvas::lanes(w, c, &paint)
-        }
-        if !base
-            && self.layers.changes
-            && let Some(preview) = &self.preview
-        {
-            preview.outline.paint(w, c, &paint);
-            canvas::moves(&self.base, &preview.plan, c, &paint);
+            .and_then(|q| canvas::pick(w, &view, q, self.layers.places));
+        if !self.orbit.active {
+            if self.layers.mesh {
+                canvas::mesh(w, c, &paint)
+            }
+            if self.layers.lanes {
+                canvas::lanes(w, c, &paint)
+            }
+            if !base
+                && self.layers.changes
+                && let Some(preview) = &self.preview
+            {
+                preview.outline.paint(w, c, &paint);
+                canvas::moves(&self.base, &preview.plan, c, &paint);
+            }
         }
         let route = self.current_route().filter(|_| self.layers.route);
         if let Some(r) = route {
-            canvas::route(r, c, &paint)
+            if let Some(frame) = view.terrain {
+                frame.route(w, c, r, &paint)
+            } else {
+                canvas::route(r, c, &paint)
+            }
         }
         canvas::places(
             w,
-            c,
+            &view,
             &paint,
             self.pin,
             pointer.and_then(|pin| pin.site),
             self.layers.places,
             route,
         );
-        canvas::scale_bar(c, &paint);
+        if self.orbit.active {
+            if r.width() > 1020. {
+                canvas::halo(
+                    &paint,
+                    r.left_bottom() + vec2(143., -32.),
+                    "拖动旋转    右键平移    滚轮缩放    3 切换",
+                    eg::FontId::proportional(12.5),
+                    TEXT,
+                );
+            }
+        } else {
+            canvas::scale_bar(c, &paint);
+        }
         if !self.confirm && response.clicked() && !response.double_clicked() {
             let was_open = self.pane.take().is_some() || self.searching;
             self.searching = false;

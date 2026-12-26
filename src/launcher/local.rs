@@ -1,4 +1,4 @@
-//! [INPUT]: 系统用户数据目录、已成功打开的 MOD 路径、窗口可见状态
+//! [INPUT]: 系统用户数据目录、已成功打开的 MOD 路径、窗口版本、机位和可见状态
 //! [OUTPUT]: 最多五条本机记录和供 current 读取的活动窗口摘要
 //! [POS]: 只写用户数据目录，应用草稿与写入 MOD 仍由 draft 独立处理
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -9,6 +9,7 @@ use std::{
     fs::{self, File, TryLockError},
     io::Write,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 use tempfile::{NamedTempFile, TempDir};
 
@@ -104,6 +105,7 @@ impl Local {
             _guard: guard,
             dir,
             last: Value::Null,
+            updated: Instant::now(),
         })
     }
     pub fn current(&self) -> Result<Value> {
@@ -137,11 +139,29 @@ pub(super) struct Session {
     _guard: File,
     dir: TempDir,
     last: Value,
+    updated: Instant,
 }
 impl Session {
     pub fn publish(&mut self, value: Value) -> Result<()> {
         if self.last != value {
+            // ---- 拖动只限频机位信息，标记、地图与草稿切换立即发布 ----
+            if self.updated.elapsed() < Duration::from_millis(160)
+                && value.get("camera").is_some()
+                && [
+                    "module",
+                    "base",
+                    "view",
+                    "draft_revision",
+                    "needs_review",
+                    "pin",
+                ]
+                .iter()
+                .all(|k| value[*k] == self.last[*k])
+            {
+                return Ok(());
+            }
             write(self.dir.path(), "map.json", &value)?;
+            self.updated = Instant::now();
             self.last = value;
         }
         Ok(())
@@ -164,6 +184,13 @@ fn selection(mut maps: Vec<Value>) -> Value {
     }
     json!({"status":if maps.is_empty(){"none"}else{"multiple"},"module":null,"windows":maps})
 }
-pub fn current() -> Result<Value> {
-    Local::load().current()
+pub fn current(module: Option<&Path>) -> Result<Value> {
+    let local = Local::load();
+    let Some(path) = module else {
+        return local.current();
+    };
+    let dir = json!(path.canonicalize()?);
+    let mut all = local.windows()?;
+    all.retain(|w| w.get("module") == Some(&dir));
+    Ok(selection(all))
 }

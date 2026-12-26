@@ -2,7 +2,9 @@
 
 **用 AI 修改《骑马与砍杀：战团》的战略大地图。** 在桌面看地图、标位置、对比改动。Agent 负责动手，你决定是否写进 MOD。
 
-> 江户北边种一片林子，越过山脊的地方留白。别动桥和村子，检查从江户到横滨还能不能走陆路。
+> 这片山只有外围高，里面是平的。把它改成连绵的山脉，留两道山口，检查山脚几座城之间还能不能通行。
+
+Agent 可以重排顶点和三角面、沿山脊与谷底塑形，也能造林、开河或调整城镇位置。你可以在平面地图和可旋转的 3D 地形之间切换，同角度对比原图和草稿。
 
 ## 从首页开始
 
@@ -17,7 +19,8 @@
 1. 按 ⌘K 或 Ctrl+K 搜索地名、地点 ID 或坐标。拖动平移，滚轮缩放，双击回到全图。
 2. 单击地图标记位置。已收到通用提示词的 Agent 可以查询这个标记。在地图内点 **复制 Agent 提示词** 还会附上 MOD 路径和当前标记。
 3. Agent 保存草稿后，窗口自动刷新。金色轮廓标出改动，青色线表示规划路线。按住空格看原图，松开回到草稿。
-4. 打开 **风险** 查看通行和地点问题，点有定位标记的条目跳到对应位置。满意后进入 **草稿详情 → 应用草稿 → 确认应用**。存在阻断项时，先让 Agent 修正。
+4. 按 `3` 切换 3D 视图。拖动旋转，右键拖动或按住 Shift 拖动平移，滚轮缩放。打开网格可检查连线。按住空格，原图和草稿始终共用一个机位。
+5. 打开 **风险** 查看通行和地点问题，点有定位标记的条目跳到对应位置。满意后进入 **草稿详情 → 应用草稿 → 确认应用**。存在阻断项时，先让 Agent 修正。
 
 每个 MOD 只有一份当前草稿。关闭窗口后草稿仍在。命令行只能提交草稿，正式写入需要在桌面确认。
 
@@ -35,11 +38,11 @@ macOS 可运行 `./package-macos.sh` 生成本机签名的 `target/preview.noind
 
 ## Agent 接口
 
-先运行 `oh-my-map current`。它只查询本机已打开的地图窗口，不会从最近记录推测目标。
+先运行 `oh-my-map current`。已知 MOD 时用 `oh-my-map --module "MOD 目录" current` 过滤窗口。它只查询本机已打开的地图窗口，不会从最近记录推测目标。
 
 | 返回状态 | 处理方式 |
 | --- | --- |
-| `open` | 从 `module` 取得目录。用 `view`、`draft_revision`、`pin` 核对当前显示的版本和标记。若 `needs_review` 为真，先核对窗口内的错误。 |
+| `open` | 从 `module` 取得目录。用 `base`、`view`、`draft_revision`、`pin` 和 `camera` 核对版本、标记与机位。若 `needs_review` 为真，先核对窗口内的错误。 |
 | `none` | 当前没有打开地图。让用户在首页打开 MOD，或提供明确的目录。 |
 | `multiple` | `windows` 列出多个已打开的地图。先与用户核对目标，避免将其他窗口的标记混入方案。 |
 
@@ -60,12 +63,73 @@ oh-my-map suggest 江户 --radius 15 --spacing 3 --count 5
 | 只走陆路、允许航线时各有哪些连通区域 | `connectivity` |
 | 地点名称、编号、朝向或图标 | `find 查询词`，加 `--all` 包含隐藏和非固定记录 |
 | 一处的高度、坡度、三角面、顶点和附近地点 | `near X Y`，用 `--offset` 和 `--limit` 分页 |
+| 选区边界、高度分布、典型边长与建议点距 | `survey --polygon '[[1,1],[9,1],[9,9],[1,9]]' --edges` |
+| 以当前机位出图或查看草稿连线 | `render --window --out view.png` 或 `render --draft --wire --out mesh.png` |
 | 两点能否通行、经过哪些桥、走多长的水路 | `route 起点 终点`，加 `--land-only` 限定陆路 |
 | 附近有哪些地势平缓、离其他地点足够远的位置 | `suggest 目标` |
 | 全图问题及草稿新增的风险 | `validate` 和 `validate --draft` |
 | 当前计划、改动数量、保护跳过记录、逐项前后值 | `review` 和 `diff` |
 | 桌面定位地点或查看一条路线 | `view --focus 江户` 或 `view --route 江户 京都 --land-only` |
 | 获取通用提示词或附上指定 MOD | `prompt` 或 `--module "MOD 目录" prompt` |
+
+### 例子 · 把一圈山墙重塑成山系
+
+> 把我标记的盆地做成连续山地。主脊从西南延伸到东北，山腰分出几条支脊。保留两条能穿过的山谷，别动山脚的城和路。先给我看看。
+
+先查 `current` 的标记和 `near` 的邻域。用 `survey` 确认能改的范围和高程。以下坐标来自测试用的 10 × 10 平面网格，实际使用时请按地图换算。
+
+```sh
+oh-my-map survey --polygon '[[1,1],[9,1],[9,9],[1,9]]' --clearance 1 --edges
+```
+
+`boundary` 是实际接缝，`seams` 是内部地表分界，两者的端点坐标见 `edge_vertices`。`edge_lengths` 和 `heights` 分别给出最小值、四分位数、中位数和最大值。参考 `suggested_spacing` 选择初始点距。
+
+把下面的示例存为 `mountain.json`。它在一个小区域里重排顶点，指定一条山脊和一条谷底。
+
+```json
+{
+  "clearance": 1,
+  "ops": [{
+    "op": "remesh",
+    "polygon": [[1,1], [9,1], [9,9], [1,9]],
+    "spacing": 0.48,
+    "outer_spacing": 0.9,
+    "resample": true,
+    "base": 0.2,
+    "blend": 1,
+    "lines": [
+      {"kind": "ridge",  "path": [[2,6,1], [5,6,1.8], [8,7,1.2]], "width": 3},
+      {"kind": "valley", "path": [[3,4,0.4], [6,4,0.25], [8,4,0.1]], "width": 1.5}
+    ]
+  }]
+}
+```
+
+```sh
+oh-my-map draft --request @mountain.json --dry-run
+oh-my-map render --focus "5,5" --span 12 --tilt 55 --yaw 17 --out before.png
+oh-my-map render --request @mountain.json --focus "5,5" --span 12 --tilt 55 --yaw 17 --out after.png
+oh-my-map render --request @mountain.json --focus "5,5" --span 12 --tilt 0 --wire --out mesh.png
+```
+
+试绘只输出指定的新 PNG。`--request` 表示相对原图的完整候选，不会叠加或替换当前草稿。若要续改，可从 `review.request` 取回已有操作和必通路线再合成完整候选。窗口已打开时用 `render --window --request @mountain.json --out option.png` 沿用当前机位。加 `--pixels '[[200,180],[320,230]]'` 可读取输出图上可见地表的坐标、高度和地形。像素从 PNG 左上角的 `[0,0]` 开始，按列、行排列，不含工具栏和文字。
+
+核对 `meshes` 中的面数、增删边数、最小内角和面积误差。`min_angle_at` 标出最小内角所在面的中心，`below_5_degrees` 统计小于 5° 的面。结合 `findings` 和 `routes` 排查过陡坡面和断路。`enclosed` 表示改动区内有未接通外围的可走地面，核对它是否应当封闭。满意后按下文的单草稿流程提交，用 `view --draft --3d` 验收。
+
+#### 重布网格有哪些控制项
+
+| 参数 | 用法 |
+| --- | --- |
+| `polygon`、`spacing` | 必填。给出 3 到 128 个 XY，不重复起点。只重建完整落在范围内的陆地三角面。点距按地图单位计算。 |
+| `outer_spacing` | 可选。离开特征线或锚点后放宽点距，最大值为 `spacing` 的 1 到 4 倍。省略时按统一点距布点。 |
+| `resample` | 默认保留原有 XY。开启后重新分布内部顶点，允许新增点。不会删除旧编号，点太少时请减小点距。 |
+| `lines`、`anchors` | 折线 `path` 和单独锚点使用绝对 XYZ。`ridge` 控制山脊，`valley` 控制谷底，`width` 是单侧影响距离，默认 5 倍点距。`edge` 指定连边，不带宽度。交汇处写同一个 XYZ 点。同一 XY 只能有一个高度。 |
+| `base`、`blend` | 坡面的底高默认取原图插值。可设统一底高消去原有平台。拼接处按距离过渡，默认宽度为两倍点距，边界顶点固定。 |
+| `cover` | 默认沿用地表分界。需要改变地表时，才设 `"cover":{"ground":3,"bands":[{"above":4,"terrain":1}]}`。按面上三个顶点的平均高度从低到高分带。先用 `inspect` 核对地形号和通行规则。 |
+
+重建会绕开地点、桥面、水域、河道、航线、非零标记面及特殊材质。`remesh` 不接受 `allow_protected: true`。每份草稿最多重建 8 个选区，每个选区最多 64 条特征线，折线控制点与独立锚点合计不超过 512 个。原始面数与重建顶点数各限 16,384。可分区处理。重布后的内部编号代表新几何，继续精调前用 `near --draft` 重新核对。
+
+[设计依据和算法取舍](src/draft/mesh/DESIGN.md) 包含有关战团格式、特征线、布点、三角化和验收的资料。
 
 ### 例子 · 在江户附近造林
 
@@ -103,6 +167,7 @@ oh-my-map view --draft
 
 | 操作 | 参数和含义 |
 | --- | --- |
+| `remesh` | 多边形内重新布点、约束连线和塑造高程，见上面的山系示例。 |
 | `forest` | 用 `at` 和 `radius` 或 `polygon` 划定区域。可选高度范围 `min_height`、`max_height`、最大坡度 `max_slope`、覆盖比例 `density` 和 `seed`。把适合的地形面转成对应森林类型。 |
 | `ridge`、`river` | 沿 `path` 建山脉或河道。`width` 为总宽，山脉用 `height` 指定抬升量，可加 `snow_above`。河道可用 `depth` 下切。用 `gaps` 里的 `at` 和 `radius` 留出缺口。 |
 | `raise`、`smooth`、`flatten` | 用 `at` 和 `radius` 选区，再分别用 `delta` 调高低、`strength` 平滑或 `z` 平整。 |
@@ -138,7 +203,7 @@ XY 使用地图原坐标，面和顶点编号从 0 开始。每份计划支持 1
 
 - 最近记录和窗口摘要保存在当前用户的应用数据目录。macOS 默认在 `~/Library/Application Support/oh-my-map`，Windows 在 `%LOCALAPPDATA%\oh-my-map`，Linux 在 `$XDG_STATE_HOME/oh-my-map` 或 `~/.local/state/oh-my-map`。可用 `OH_MY_MAP_HOME` 指定独立的测试目录。桌面和命令行要使用同一目录才能互相识别。
 - 草稿保存在 MOD 的 `.oh-my-map/draft.json`。旧版命名草稿留在原处。可以用 `draft --request @.oh-my-map/draft-旧名称.json --dry-run` 检查能否导入当前地图。
-- 地形只替换 `map.txt` 内对应的地形号和顶点高度，保留面标志和网格拓扑。暂不新增或删除地点。
+- 普通笔刷只改地形号或高度。`remesh` 可更新 `map.txt` 的三维坐标、三角面连接和计数，新增记录追加到相应表尾。选区外的面和顶点保留编号与原文，所有面标记保留。暂不新增或删除地点。
 - 地点修改会更新 `parties.txt`。能唯一识别 `module_parties.py` 时同步改写静态坐标和角度，不执行 Python。存在多份源码、动态表达式或编译值冲突时停止地点修改。没有源码时会提示重新编译可能覆盖这次改动。
 - 确认应用前会重新核对版本，并在 `.oh-my-map/backup-*/` 下备份将要改写的原件和草稿。每个文件独立替换，出错时尝试回退。请勿同时在其他工具中保存。若需恢复，关闭游戏和地图工具，先留存当前文件，再按相对路径复制同一份备份中的原件。`draft.json` 是留档的计划。
 

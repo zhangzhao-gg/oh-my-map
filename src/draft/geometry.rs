@@ -1,5 +1,5 @@
 //! [INPUT]: 世界坐标、笔刷半径、线段和三角形
-//! [OUTPUT]: 折线距离、三角面命中、多边形掩模和光滑权重
+//! [OUTPUT]: 点线距离、线段交点、三角面命中、多边形掩模和光滑权重
 //! [POS]: 操作几何层，仅计算覆盖范围，不改动世界
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use crate::world::{
@@ -42,7 +42,7 @@ pub fn valid_line(w: &World, line: &[XY], width: f64, gaps: &[Circle]) -> Result
     }
     Ok(())
 }
-fn point_distance(p: XY, a: XY, b: XY) -> f64 {
+pub(super) fn point_distance(p: XY, a: XY, b: XY) -> f64 {
     let [x, y] = [b[0] - a[0], b[1] - a[1]];
     let t = (((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y)).clamp(0., 1.);
     dist(p, [a[0] + x * t, a[1] + y * t])
@@ -52,7 +52,7 @@ pub fn distance(p: XY, line: &[XY]) -> f64 {
         .map(|s| point_distance(p, s[0], s[1]))
         .fold(f64::INFINITY, f64::min)
 }
-fn intersect(a: XY, b: XY, c: XY, d: XY) -> bool {
+pub(super) fn intersect(a: XY, b: XY, c: XY, d: XY) -> bool {
     if (0..2).any(|i| a[i].min(b[i]) > c[i].max(d[i]) || c[i].min(d[i]) > a[i].max(b[i])) {
         return false;
     }

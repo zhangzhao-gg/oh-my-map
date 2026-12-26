@@ -1,11 +1,12 @@
 //! [INPUT]: MOD 地图、地点、源码与自定义规则
 //! [OUTPUT]: 统一的地图模型、查询、候选源码、指纹及精确变更集
-//! [POS]: CLI 和窗口的只读原件，平面拓扑由草稿共享
+//! [POS]: CLI 和窗口的只读原件，拓扑变动后重建空间索引
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 pub mod grid;
 pub mod rules;
 mod sites;
 mod source;
+mod writer;
 use anyhow::{Context, Result, ensure};
 use grid::Grid;
 pub use rules::Role;
@@ -18,8 +19,9 @@ use std::{io::ErrorKind, sync::Arc};
 
 pub type XY = [f64; 2];
 pub type Point = [f64; 3];
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Face {
+    pub flags: i32,
     pub terrain: u32,
     pub ids: [usize; 3],
 }
@@ -216,12 +218,13 @@ impl World {
         let mut types = vec![];
         for i in 0..m {
             let [t, flags, k, a, b, c] = fields(&mut lines).with_context(|| format!("面 #{i}"))?;
-            flags.parse::<i32>()?;
+            let flags = flags.parse::<i32>()?;
             ensure!(k == "3", "面 #{i} 不是三角形");
             let ids = [a.parse()?, b.parse()?, c.parse()?];
             ensure!(ids.iter().all(|&j| j < n), "面 #{i} 顶点索引越界");
             types.push(span(t));
             faces.push(Face {
+                flags,
                 terrain: t.parse()?,
                 ids,
             });
@@ -241,6 +244,11 @@ impl World {
             heights,
             types,
         })
+    }
+    pub fn rebuild(&mut self) {
+        self.grid = Arc::new(Grid::new(&self.points, &self.faces, self.bounds));
+        self.bridge.resize(self.faces.len(), None);
+        self.index_bridges();
     }
     pub fn locate(&self, p: XY) -> Option<usize> {
         self.grid.locate(p, &self.points, &self.faces)
@@ -375,17 +383,11 @@ impl World {
     ) -> Result<Vec<Change<'a>>> {
         let mut files = vec![];
         if !faces.is_empty() || !vertices.is_empty() {
-            let peaks = vertices
-                .iter()
-                .map(|&i| (self.heights[i].clone(), next.points[i][2].to_string()));
-            let types = faces
-                .iter()
-                .map(|&i| (self.types[i].clone(), next.faces[i].terrain.to_string()));
             let old = self.raw.as_bytes();
             files.push(Change {
                 path: MAP,
                 old,
-                new: replace(old, peaks.chain(types).collect())?,
+                new: writer::encode(self, next, faces, vertices)?,
             });
         }
         if sites.is_empty() {

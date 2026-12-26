@@ -113,6 +113,7 @@ fn failed_switch_restores_the_previous_window_and_does_not_store_the_invalid_dir
     let target = Target {
         dir: dir.clone(),
         draft: false,
+        terrain: false,
         query: None,
         focus: Some("10,0.5".into()),
     };

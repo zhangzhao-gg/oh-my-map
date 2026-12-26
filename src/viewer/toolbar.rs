@@ -1,5 +1,5 @@
 //! [INPUT]: 当前窗口、搜索词、路线与草稿状态
-//! [OUTPUT]: 浮动搜索、地图菜单、视角控制和验收快捷操作
+//! [OUTPUT]: 浮动搜索、地图菜单、2D 与 3D 视角控制和验收快捷操作
 //! [POS]: 常用只读入口，详细说明与写回留在 panels
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::*;
@@ -317,6 +317,25 @@ impl App {
             vec2(-18., -18.),
             |ui| {
                 ui.spacing_mut().item_spacing.y = 9.;
+                frame(5).show(ui, |ui| {
+                    let on = self.orbit.active;
+                    let (text, hint) = if on {
+                        ("2D", "返回俯视图 · 3")
+                    } else {
+                        ("3D", "立体查看地形 · 3")
+                    };
+                    let flag = if on { GOLD } else { TEXT };
+                    let response = ui
+                        .add_sized(
+                            [36., 36.],
+                            eg::Button::new(bold(text, 15.).color(flag)).frame(false),
+                        )
+                        .on_hover_cursor(eg::CursorIcon::PointingHand)
+                        .on_hover_text(hint);
+                    if response.clicked() {
+                        self.toggle_terrain()
+                    }
+                });
                 let active = if self.pane == Some(Pane::Layers) {
                     Style::Active
                 } else {
@@ -378,21 +397,30 @@ impl App {
                             self.before = false
                         }
                         divide(ui);
-                        let state = if shown {
-                            Style::Disabled
+                        if self.orbit.active {
+                            if button(ui, Icon::Diff, "线框", active(self.layers.mesh))
+                                .on_hover_text("查看每条三角边")
+                                .clicked()
+                            {
+                                self.layers.mesh = !self.layers.mesh
+                            }
                         } else {
-                            active(self.layers.changes)
-                        };
-                        if button(
-                            ui,
-                            Icon::Diff,
-                            if width < 985. { "" } else { "差异" },
-                            state,
-                        )
-                        .on_hover_text("显示改动范围")
-                        .clicked()
-                        {
-                            self.layers.changes = !self.layers.changes
+                            let state = if shown {
+                                Style::Disabled
+                            } else {
+                                active(self.layers.changes)
+                            };
+                            if button(
+                                ui,
+                                Icon::Diff,
+                                if width < 985. { "" } else { "差异" },
+                                state,
+                            )
+                            .on_hover_text("显示改动范围")
+                            .clicked()
+                            {
+                                self.layers.changes = !self.layers.changes
+                            }
                         }
                         if button(ui, Icon::Target, "定位改动", Style::Plain).clicked() {
                             self.frame_changes()

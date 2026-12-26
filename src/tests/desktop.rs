@@ -1,5 +1,5 @@
 //! [INPUT]: egui 键盘事件、合成长条地图和独立的临时草稿
-//! [OUTPUT]: 地图缩放、按需面板、同视角对比及刷新时的验收保护
+//! [OUTPUT]: 地图缩放、按需面板、立体机位、同视角对比及刷新时的验收保护
 //! [POS]: viewer 私有状态的回归测试，不打开系统窗口
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::*;
@@ -80,4 +80,26 @@ fn refresh_invalidates_confirmation_but_preserves_the_review_camera() {
     assert_eq!(app.world().points[2][2], 0.125);
     assert_eq!(pos, (app.camera.center, app.camera.scale));
     assert_eq!(fs::read_to_string(d.path().join("map.txt")).unwrap(), MAP);
+}
+
+#[test]
+fn tilted_view_reports_the_visible_revision_and_preserves_its_camera() {
+    let ctx = Context::default();
+    let (d, mut app) = session(&ctx);
+    key(&ctx, &mut app, Key::Num3, true, eg::Modifiers::NONE);
+    app.layers.mesh = true;
+    let state = app.current();
+    assert_eq!(state["camera"]["mode"], "3d");
+    assert_eq!(state["camera"]["wire"], true);
+    assert_eq!(state["view"], "draft");
+    key(&ctx, &mut app, Key::Space, true, eg::Modifiers::NONE);
+    assert_eq!(app.current()["view"], "original");
+    assert_eq!(app.current()["camera"], state["camera"]);
+    key(&ctx, &mut app, Key::Space, false, eg::Modifiers::NONE);
+    draft::submit(d.path(), SECOND, app.revision.as_deref(), true, false).unwrap();
+    app.refresh(&ctx, false).unwrap();
+    assert_ne!(app.current()["draft_revision"], state["draft_revision"]);
+    assert_eq!(app.current()["camera"], state["camera"]);
+    app.toggle_terrain();
+    assert_eq!(app.current()["camera"]["mode"], "map");
 }

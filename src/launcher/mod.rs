@@ -1,4 +1,4 @@
-//! [INPUT]: 可选的命令行地图、文件选择、拖放与地图视口的导航请求
+//! [INPUT]: 可选的命令行地图与立体视图、文件选择、拖放与地图视口的导航请求
 //! [OUTPUT]: 单个原生窗口中的启动页、最近打开、异步载入与直接验收
 //! [POS]: 桌面入口，管理地图会话与本机记录，地图写入仍需用户在 viewer 确认
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -27,13 +27,18 @@ use std::{
 pub struct Target {
     pub dir: PathBuf,
     pub draft: bool,
+    pub terrain: bool,
     pub focus: Option<String>,
     pub query: Option<Query>,
 }
 impl Target {
     fn load(self, ctx: &Context) -> Result<App> {
         let w = World::load(&self.dir).context("无法读取地图，请检查 MOD 目录中的文件")?;
-        App::load(ctx, self.dir, w, self.draft, self.focus, self.query)
+        let mut app = App::load(ctx, self.dir, w, self.draft, self.focus, self.query)?;
+        if self.terrain {
+            app.open_terrain()
+        }
+        Ok(app)
     }
 }
 pub fn choose() -> Option<PathBuf> {
@@ -77,6 +82,7 @@ impl Loading {
                     Target {
                         dir,
                         draft: false,
+                        terrain: false,
                         focus: None,
                         query: None,
                     }

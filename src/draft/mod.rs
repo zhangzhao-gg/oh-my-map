@@ -1,15 +1,17 @@
 //! [INPUT]: 原图、Agent 的 JSON 操作以及验收时看到的版本
-//! [OUTPUT]: 当前草稿的存在状态、计划、具体差异和备份路径
+//! [OUTPUT]: 只读候选预演、当前草稿的计划、网格报告、具体差异和备份路径
 //! [POS]: CLI 和桌面共用的预演入口，只有桌面确认后才调用 apply
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 mod edit;
 mod geometry;
+mod mesh;
 mod storage;
 use crate::{
     analysis::risk::{self, Report},
     world::{World, XY, xy},
 };
 use anyhow::{Context, Result, ensure};
+pub use edit::survey;
 use edit::{Request, Skipped};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -28,6 +30,7 @@ pub struct Plan {
     pub revision: String,
     pub request: Request,
     pub skipped: Skipped,
+    pub meshes: Vec<mesh::Report>,
     pub faces: Vec<usize>,
     pub vertices: Vec<usize>,
     pub sites: Vec<usize>,
@@ -63,15 +66,17 @@ impl Plan {
         json!({"revision":self.revision,"base":self.world.fingerprint(),"bounds":self.bounds,"center":self.center(),
             "faces":self.faces.len(),"vertices":self.vertices.len(),"places":locations,"files":self.files,
             "request":self.request,"skipped":self.skipped,"blocked":self.risk.blocked(),"findings":self.risk.findings,
-            "routes":constraints})
+            "routes":constraints,"meshes":self.meshes})
     }
     pub fn diff(&self, base: &World) -> Value {
         let faces:Vec<_>=self.faces.iter().map(|&i|json!({
-            "id":i,"at":base.grid.centers[i],"from":base.faces[i].terrain,"to":self.world.faces[i].terrain,
-            "before":base.label(i),"after":self.world.label(i)
+            "id":i,"at":self.world.grid.centers[i],"from":base.faces.get(i).map(|f|f.terrain),"to":self.world.faces[i].terrain,
+            "before":base.faces.get(i).map(|_|base.label(i)),"after":self.world.label(i),
+            "old_ids":base.faces.get(i).map(|f|f.ids),"ids":self.world.faces[i].ids
         })).collect();
         let heights:Vec<_>=self.vertices.iter().map(|&i|json!({
-            "id":i,"at":xy(base.points[i]),"from":base.points[i][2],"to":self.world.points[i][2]
+            "id":i,"at":xy(self.world.points[i]),"old_at":base.points.get(i).copied().map(xy),
+            "from":base.points.get(i).map(|p|p[2]),"to":self.world.points[i][2]
         })).collect();
         let sites:Vec<_>=self.sites.iter().map(|&i|json!({
             "id":base.places[i].id,"from":base.describe(&base.places[i]),"to":self.world.describe(&self.world.places[i])
@@ -100,12 +105,12 @@ pub fn review(base: &World, data: &[u8]) -> Result<Plan> {
     );
     let request = record.request;
     let mut world = base.clone();
-    let skipped = edit::execute(base, &mut world, &request)?;
-    let faces = changes(base.faces.len(), |i| {
-        base.faces[i].terrain != world.faces[i].terrain
+    let (skipped, meshes) = edit::execute(base, &mut world, &request)?;
+    let faces = changes(world.faces.len(), |i| {
+        base.faces.get(i) != Some(&world.faces[i])
     });
-    let vertices = changes(base.points.len(), |i| {
-        base.points[i][2] != world.points[i][2]
+    let vertices = changes(world.points.len(), |i| {
+        base.points.get(i) != Some(&world.points[i])
     });
     let sites = changes(base.places.len(), |i| {
         let (p, q) = (&base.places[i], &world.places[i]);
@@ -123,6 +128,11 @@ pub fn review(base: &World, data: &[u8]) -> Result<Plan> {
             .iter()
             .flat_map(|&i| world.faces[i].ids.map(|v| xy(world.points[v])))
             .chain(vertices.iter().map(|&i| xy(world.points[i])))
+            .chain(
+                vertices
+                    .iter()
+                    .filter_map(|&i| base.points.get(i).copied().map(xy)),
+            )
             .chain(
                 sites
                     .iter()
@@ -149,6 +159,7 @@ pub fn review(base: &World, data: &[u8]) -> Result<Plan> {
         revision: sha(data),
         request,
         skipped,
+        meshes,
         faces,
         vertices,
         sites,
@@ -173,6 +184,17 @@ fn parse(input: &str, base: &World) -> Result<Request> {
         "导入的草稿不属于当前地图版本"
     );
     Ok(record.request)
+}
+fn encode(base: &World, request: Request) -> Result<Vec<u8>> {
+    let data = serde_json::to_vec_pretty(&Record {
+        base: base.fingerprint(),
+        request,
+    })?;
+    ensure!(data.len() <= storage::LIMIT, "草稿超过 1 MiB");
+    Ok(data)
+}
+pub fn preview(base: &World, input: &str) -> Result<Plan> {
+    review(base, &encode(base, parse(input, base)?)?)
 }
 pub fn submit(
     dir: &Path,
@@ -205,11 +227,7 @@ pub fn submit(
         existing.routes.append(&mut request.routes);
         request = existing;
     }
-    let data = serde_json::to_vec_pretty(&Record {
-        base: base.fingerprint(),
-        request,
-    })?;
-    ensure!(data.len() <= storage::LIMIT, "草稿超过 1 MiB");
+    let data = encode(&base, request)?;
     let plan = review(&base, &data)?;
     if !dry {
         storage::store(dir, &data, old.as_deref())?
@@ -224,5 +242,18 @@ pub fn apply(dir: &Path, seen: &Plan) -> Result<PathBuf> {
     let plan = review(&base, &data)?;
     ensure!(!plan.risk.blocked(), "草稿包含需要先解决的问题");
     let files = base.changes(&plan.world, &plan.faces, &plan.vertices, &plan.sites)?;
+    if !plan.meshes.is_empty() {
+        ensure!(
+            plan.world.points == seen.world.points && plan.world.faces == seen.world.faces,
+            "重建结果与验收时不一致，请重新预览"
+        );
+        if let Some(map) = files.iter().find(|f| f.path == crate::world::MAP) {
+            let decoded = World::parse(String::from_utf8(map.new.clone())?)?;
+            ensure!(
+                decoded.points == plan.world.points && decoded.faces == plan.world.faces,
+                "写回网格与预览不一致"
+            );
+        }
+    }
     storage::commit(dir, &base, &files, &data)
 }

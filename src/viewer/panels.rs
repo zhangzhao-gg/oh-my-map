@@ -1,4 +1,4 @@
-//! [INPUT]: 草稿差异、检查结果、当前地点与图层
+//! [INPUT]: 草稿差异、网格重建统计、检查结果、当前地点与图层
 //! [OUTPUT]: 按需展开的验收详情、定位操作、启动页导航和二次确认
 //! [POS]: 只在确认弹窗中把用户看到的草稿版本交给写入层
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -76,6 +76,7 @@ fn finding(ui: &mut eg::Ui, f: &Finding) -> Option<XY> {
         "land_split" => "陆路中断",
         "disconnected" | "isolated" => "地点隔离",
         "steep" => "新增陡坡",
+        "enclosed" => "地块封闭",
         "terrain" | "site_terrain" => "地形变化",
         "required_route" => "指定路线不通",
         "overlap" => "地点重叠",
@@ -206,7 +207,7 @@ impl App {
                     }
                 });
                 ui.label(hint(
-                    "拖动平移，滚轮缩放，双击回到全图。单击地图可标记位置，一起复制给 Agent。",
+                    "按 3 切换立体视图，拖动旋转，右键平移。滚轮缩放，双击回到全图。单击标记，复制给 Agent。",
                 ));
             });
         });
@@ -225,7 +226,9 @@ impl App {
                         self.pane = None
                     }
                     ui.checkbox(&mut self.layers.places, "地点与名称");
-                    ui.checkbox(&mut self.layers.lanes, "航线");
+                    if !self.orbit.active {
+                        ui.checkbox(&mut self.layers.lanes, "航线");
+                    }
                     ui.checkbox(&mut self.layers.mesh, "三角网格");
                     if !self.routes.is_empty() {
                         ui.checkbox(&mut self.layers.route, "查看路线");
@@ -292,6 +295,16 @@ impl App {
             plan.vertices.len(),
             plan.sites.len()
         ));
+        for mesh in &plan.meshes {
+            ui.label(hint(format!(
+                "选区 {} → {} 个三角面  ·  保留 {} 条边界边",
+                mesh.faces_before, mesh.faces_after, mesh.boundary_edges
+            )));
+            ui.label(hint(format!(
+                "新增 {} 个顶点  ·  高度 {:.2}–{:.2}",
+                mesh.added_vertices, mesh.heights[0], mesh.heights[1]
+            )));
+        }
         let mut pin = None;
         let mut frame = false;
         let mut review = false;

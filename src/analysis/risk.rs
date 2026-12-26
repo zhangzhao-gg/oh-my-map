@@ -1,5 +1,5 @@
 //! [INPUT]: 原始地图、草稿和路线约束
-//! [OUTPUT]: 地点、通行和地形风险
+//! [OUTPUT]: 基于实际落点的地点、通行、重布区域封闭地块与地形风险
 //! [POS]: analysis 内的差异验证
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::{
@@ -203,12 +203,15 @@ fn site_risks(w: &World, new: &World, affected: &[bool], r: &mut Report) {
             r.site("outside_camera", false, q, "位于镜头边界之外")
         }
         if affected[j] {
-            let from = w.faces[j].terrain;
             let to = new.faces[j].terrain;
-            let label = if from == to {
-                "下方顶点高度变化".into()
-            } else {
-                format!("下方地形 {} ({from}) → {} ({to})", w.label(j), new.label(j))
+            let label = match w.locate(q.at) {
+                Some(i) if w.faces[i].terrain != to => format!(
+                    "下方地形 {} ({}) → {} ({to})",
+                    w.label(i),
+                    w.faces[i].terrain,
+                    new.label(j)
+                ),
+                _ => "下方网格或高度变化".into(),
             };
             r.site("site_terrain", false, q, &label)
         }
@@ -222,29 +225,78 @@ fn site_risks(w: &World, new: &World, affected: &[bool], r: &mut Report) {
         }
     }
 }
+// ---- 城镇之间仍能通行时，新山脊也可能把无人谷地围住。保留人工判断。 ----
+fn enclosed(w: &World, edited: &[bool], r: &mut Report) {
+    let regions = Regions::navigation(w, false);
+    let mut interior = vec![true; regions.sizes.len()];
+    let mut sample = vec![0; regions.sizes.len()];
+    for (i, label) in regions.labels.iter().enumerate() {
+        let Some(k) = *label else { continue };
+        interior[k] &= edited[i] && w.grid.neighbors[i].len() == 3;
+        sample[k] = i;
+    }
+    for p in &w.places {
+        if let Some(k) = regions.at(w, p.at) {
+            interior[k] = false;
+        }
+    }
+    let mut found: Vec<_> = (0..interior.len()).filter(|&i| interior[i]).collect();
+    found.sort_by_key(|&i| std::cmp::Reverse(regions.sizes[i]));
+    for &i in found.iter().take(16) {
+        r.note(
+            "enclosed",
+            false,
+            format!(
+                "有 {} 个可通行面围在改动区域内，无法通往外部。请检查山口或保留这块封闭地形",
+                regions.sizes[i]
+            ),
+            Some(w.grid.centers[sample[i]]),
+            vec![],
+        );
+    }
+    if found.len() > 16 {
+        r.note(
+            "enclosed",
+            false,
+            format!("另有 {} 处封闭地形，请核对地表分带", found.len() - 16),
+            None,
+            vec![],
+        );
+    }
+}
 pub fn compare(before: &World, after: &World, checks: &[Query]) -> Result<Report> {
     let mut r = Report::default();
-    let mut affected = vec![false; before.faces.len()];
+    let mut affected = vec![false; after.faces.len()];
     let mut special = BTreeMap::<&str, (usize, usize)>::new();
     let mut steep = vec![];
-    for (i, f) in before.faces.iter().enumerate() {
-        let height = f
-            .ids
-            .iter()
-            .any(|&v| before.points[v][2] != after.points[v][2]);
-        if !height && f.terrain == after.faces[i].terrain {
+    let mut rewired = false;
+    for (i, f) in after.faces.iter().enumerate() {
+        let topology = before.faces.get(i).is_none_or(|old| old.ids != f.ids);
+        rewired |= topology;
+        let geometry = topology
+            || f.ids
+                .iter()
+                .any(|&v| before.points.get(v) != Some(&after.points[v]));
+        if !geometry && before.faces[i].terrain == f.terrain {
             continue;
         }
         affected[i] = true;
-        if height && slope(after, i) > 45. && slope(after, i) > slope(before, i) + 5. {
+        // ---- 重布后编号仍是文件槽位，比较必须回到相同的地图位置 ----
+        let old = if geometry {
+            before.locate(after.grid.centers[i])
+        } else {
+            Some(i)
+        };
+        let grade = slope(after, i);
+        if geometry && grade > 45. && old.is_none_or(|j| grade > slope(before, j) + 5.) {
             steep.push(i)
         }
-        for w in [before, after] {
-            if w.role(i) == Role::Ground && !w.rules.protected.contains(&(w.faces[i].terrain % 256))
+        for (w, k) in old.map(|j| (before, j)).into_iter().chain([(after, i)]) {
+            if w.role(k) == Role::Ground && !w.rules.protected.contains(&(w.faces[k].terrain % 256))
             {
                 continue;
             }
-            let label = w.label(i);
+            let label = w.label(k);
             let entry = special.entry(label).or_insert((0, usize::MAX));
             if entry.1 != i {
                 entry.0 += 1;
@@ -258,7 +310,7 @@ pub fn compare(before: &World, after: &World, checks: &[Query]) -> Result<Report
             "terrain",
             false,
             format!("改动涉及{label} · {n} 个面"),
-            Some(before.grid.centers[id]),
+            Some(after.grid.centers[id]),
             vec![],
         )
     }
@@ -267,9 +319,12 @@ pub fn compare(before: &World, after: &World, checks: &[Query]) -> Result<Report
             "steep",
             false,
             format!("{} 个面新增或加剧陡坡，坡度超过 45°", steep.len()),
-            Some(before.grid.centers[i]),
+            Some(after.grid.centers[i]),
             vec![],
         )
+    }
+    if rewired {
+        enclosed(after, &affected, &mut r);
     }
     splits(before, after, false, &mut r);
     if !before.rules.sea.is_empty() {

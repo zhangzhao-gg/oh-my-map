@@ -1,8 +1,9 @@
-//! [INPUT]: Agent 请求、共享拓扑、MOD 角色和地点
-//! [OUTPUT]: 只在内存中改动的顶点、地形、地点及跳过原因
+//! [INPUT]: Agent 请求、原始及重建后的拓扑、MOD 角色和地点
+//! [OUTPUT]: 只在内存中改动的拓扑、顶点、地形、地点和检查结果
 //! [POS]: 单份草稿的编辑操作，正式写入由 storage 负责
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 use super::geometry::{self as geo, Circle};
+use super::mesh;
 use crate::analysis::{route::Query, slope};
 use crate::world::{Role, World, XY, dist, terrain, xy};
 use anyhow::{Context, Result, ensure};
@@ -12,6 +13,7 @@ use std::collections::BTreeSet;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Op {
+    Remesh(mesh::Spec),
     Paint {
         at: XY,
         radius: f64,
@@ -89,6 +91,7 @@ pub struct Request {
 impl Op {
     pub fn label(&self, w: &World) -> String {
         match self {
+            Self::Remesh(spec) => spec.label(),
             Self::Paint { from, to, .. } => {
                 format!("涂刷 {} → {}", w.rules.name(*from), w.rules.name(*to))
             }
@@ -247,7 +250,82 @@ fn move_sites(w: &mut World, ops: &[Op]) -> Result<()> {
     w.index_bridges();
     Ok(())
 }
-pub fn execute(base: &World, w: &mut World, q: &Request) -> Result<Skipped> {
+// ---- 重布时保留完整的地点占用面，包括恰好落在共享边上的地点 ----
+fn remesh_masks(base: &World, w: &World, brush: &Brush, r: f64) -> (Vec<bool>, Vec<bool>) {
+    let mut protected: Vec<bool> = brush.faces.iter().map(Option::is_some).collect();
+    let locked = brush.vertices.iter().map(Option::is_some).collect();
+    let sites: Vec<_> = base
+        .places
+        .iter()
+        .zip(&w.places)
+        .flat_map(|(a, b)| std::iter::once(a.at).chain((a.at != b.at).then_some(b.at)))
+        .collect();
+    for (i, f) in w.faces.iter().enumerate() {
+        if protected[i] {
+            continue;
+        }
+        let tri = f.ids.map(|v| xy(w.points[v]));
+        let [a, b, c] = tri;
+        let radius = tri
+            .into_iter()
+            .map(|p| dist(p, w.grid.centers[i]))
+            .fold(0., f64::max)
+            + r
+            + 1e-8;
+        protected[i] = sites.iter().any(|&p| {
+            (p[0] - w.grid.centers[i][0]).abs() <= radius
+                && (p[1] - w.grid.centers[i][1]).abs() <= radius
+                && (crate::world::grid::contains(tri, p)
+                    || [(a, b), (b, c), (c, a)]
+                        .iter()
+                        .any(|&(u, v)| geo::point_distance(p, u, v) <= r))
+        });
+    }
+    (protected, locked)
+}
+pub fn survey(
+    base: &World,
+    w: &World,
+    poly: &[XY],
+    clearance: f64,
+    edges: bool,
+) -> Result<serde_json::Value> {
+    ensure!(
+        clearance.is_finite() && clearance >= 0.,
+        "地点保护距离不能为负数"
+    );
+    let q = Request {
+        ops: vec![],
+        routes: vec![],
+        allow_protected: false,
+        clearance,
+    };
+    let mut old = w.clone();
+    old.places.clone_from(&base.places);
+    old.index_bridges();
+    let brush = Brush::new(&old, w, &q);
+    let (protected, locked) = remesh_masks(base, w, &brush, clearance);
+    mesh::survey(w, poly, &protected, &locked, edges)
+}
+fn remesh(
+    base: &World,
+    w: &mut World,
+    q: &Request,
+    s: &mesh::Spec,
+    brush: &mut Brush,
+) -> Result<mesh::Report> {
+    ensure!(!q.allow_protected, "remesh 必须保留水域、桥梁和地点保护");
+    let (protected, locked) = remesh_masks(base, w, brush, q.clearance);
+    let report = mesh::rebuild(w, s, &protected, &locked)?;
+    let mut previous = w.clone();
+    previous.places.clone_from(&base.places);
+    previous.index_bridges();
+    let mut next = Brush::new(&previous, w, q);
+    next.skipped = std::mem::take(&mut brush.skipped);
+    *brush = next;
+    Ok(report)
+}
+pub fn execute(base: &World, w: &mut World, q: &Request) -> Result<(Skipped, Vec<mesh::Report>)> {
     ensure!(
         (1..=256).contains(&q.ops.len()),
         "操作数量须在 1 至 256 之间"
@@ -259,8 +337,16 @@ pub fn execute(base: &World, w: &mut World, q: &Request) -> Result<Skipped> {
     );
     move_sites(w, &q.ops)?;
     let mut brush = Brush::new(base, w, q);
+    let mut meshes = vec![];
     for (i, op) in q.ops.iter().enumerate() {
         if matches!(op, Op::Move { .. }) {
+            continue;
+        }
+        if let Op::Remesh(spec) = op {
+            ensure!(meshes.len() < 8, "每份草稿至多 8 个重建选区");
+            let report = remesh(base, w, q, spec, &mut brush)
+                .with_context(|| format!("操作 #{} · {}", i + 1, op.label(base)))?;
+            meshes.push(report);
             continue;
         }
         let prior = brush.edits;
@@ -276,7 +362,7 @@ pub fn execute(base: &World, w: &mut World, q: &Request) -> Result<Skipped> {
         "顶点高度超出地图范围"
     );
     w.index_bridges();
-    Ok(brush.skipped)
+    Ok((brush.skipped, meshes))
 }
 fn run(b: &mut Brush, w: &mut World, op: &Op) -> Result<()> {
     match *op {
@@ -309,7 +395,7 @@ fn run(b: &mut Brush, w: &mut World, op: &Op) -> Result<()> {
         | Op::Flatten { at, radius, .. } => radial(b, w, op, at, radius)?,
         Op::Ridge { .. } | Op::River { .. } => corridor(b, w, op)?,
         Op::Forest { .. } => forest(b, w, op)?,
-        Op::Move { .. } => unreachable!(),
+        Op::Move { .. } | Op::Remesh(_) => unreachable!(),
     }
     Ok(())
 }

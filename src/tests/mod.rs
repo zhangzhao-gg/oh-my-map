@@ -3,6 +3,7 @@
 //! [POS]: 仅在测试构建启用，不读取用户 MOD
 //! [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 mod editing;
+mod mesh;
 mod navigation;
 
 use crate::{
